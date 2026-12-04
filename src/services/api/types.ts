@@ -176,4 +176,4 @@ export type PlanDto = {
 export type CheckoutResponse = {
     payment_id: string;
     redirect_url: string;
-}
+};
