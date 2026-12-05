@@ -1,47 +1,75 @@
-import { MEETINGS, WORDS } from "@/data/content";
+import type { AppContent, Meeting } from '@/types/content';
 
 export type CardFace = {
-    id: string;
-    front: string;
-    reading?: string;
-    ro: string;
-    arti?: string;
-    jenis: string;
+  id: string;
+  front: string;       
+  reading?: string;    
+  romaji: string;
+  meaning?: string;
+  kind: 'huruf' | 'kanji' | 'kata';
+  partOfSpeech?: string;
 };
 
 export const kanaCardId = (kanaId: string) => `kana:${kanaId}`;
 export const wordCardId = (wordId: string) => `word:${wordId}`;
 
-type KanaInfo = {
-    ch: string;
-    ro: string;
-    arti?: string;
-    kanji: boolean;
-};
-
-const KANA_INDEX: Record<string, KanaInfo> = {};
-for (const m of MEETINGS) {
-    for (const k of m.kana) KANA_INDEX[k.ch] = { ch: k.ch, ro: k.ro, arti: k.arti, kanji: m.fase === 3 };
+export function parseCardId(id: string): { type: 'kana' | 'word'; key: string } | null {
+  const sep = id.indexOf(':');
+  if (sep < 0) return null;
+  const type = id.slice(0, sep);
+  const key = id.slice(sep + 1);
+  if ((type === 'kana' || type === 'word') && key) return { type, key };
+  return null;
 }
 
-export function cardIdsForMeeting(meetingId: string): string[] {
-  const m = MEETINGS.find((x) => x.id === meetingId);
+export function findMeeting(content: AppContent, meetingId: string): Meeting | undefined {
+  return content.meetings.find((m) => m.id === meetingId);
+}
+
+/** Semua id kartu yang lahir dari satu pertemuan. */
+export function cardIdsForMeeting(content: AppContent, meetingId: string): string[] {
+  const m = findMeeting(content, meetingId);
   if (!m) return [];
-  return [...m.kana.map((k) => `k:${k.ch}`), ...m.words.map((w) => `w:${w}`)];
+  return [...m.kanaIds.map(kanaCardId), ...m.wordIds.map(wordCardId)];
 }
 
-export function cardFace(id: string): CardFace | null {
-  const [type, key] = [id.slice(0, 1), id.slice(2)];
-  if (type === 'k') {
-    const k = KANA_INDEX[key];
+/** Isi tampilan kartu. null jika kontennya sudah dihapus admin. */
+export function cardFace(content: AppContent, id: string): CardFace | null {
+  const parsed = parseCardId(id);
+  if (!parsed) return null;
+
+  if (parsed.type === 'kana') {
+    const k = content.kana[parsed.key];
     if (!k) return null;
-    return { id, front: key, ro: k.ro, arti: k.arti, jenis: k.kanji ? 'kanji' : 'huruf' };
+    return {
+      id,
+      front: k.char,
+      romaji: k.romaji,
+      meaning: k.meaning,
+      kind: k.script === 'kanji' ? 'kanji' : 'huruf',
+    };
   }
-  const w = WORDS[key];
+
+  const w = content.words[parsed.key];
   if (!w) return null;
-  return { id, front: w.kanji ?? w.kana, reading: w.kanji ? w.kana : undefined, ro: w.ro, arti: w.arti, jenis: w.jenis };
+  return {
+    id,
+    front: w.kanji ?? w.kana,
+    reading: w.kanji ? w.kana : undefined,
+    romaji: w.romaji,
+    meaning: w.meaning,
+    kind: 'kata',
+    partOfSpeech: w.partOfSpeech,
+  };
 }
 
-export function speakText(face: CardFace): string {
+export function speakTextFor(face: CardFace): string {
   return face.reading ?? face.front;
+}
+
+/** Huruf baru dari sebuah pertemuan (untuk diberi warna merah di cerita). */
+export function newCharsOf(content: AppContent, meetingId: string): Set<string> {
+  const m = findMeeting(content, meetingId);
+  if (!m) return new Set();
+  return new Set(m.kanaIds.map((id) => content.kana[id]?.char).filter((c): c is string => !!c));
 }

@@ -1,181 +1,176 @@
-export type Kana = {
-    ch: string;
-    ro: string;
-    arti?: string;
-};
+import type { AppContent, Kana, Meeting, QuestionSet, Script, Story, Word } from '@/types/content';
 
-export type Word = {
-    id: string;
-    kana: string;
-    kanji?: string;
-    ro: string;
-    arti: string;
-    jenis: string;
+// ---------- Huruf ----------
+const VOWEL = ['a', 'i', 'u', 'e', 'o'];
+const KA = ['ka', 'ki', 'ku', 'ke', 'ko'];
+const SA = ['sa', 'shi', 'su', 'se', 'so'];
+
+/** Buat satu baris huruf. prefix "h" = hiragana, "k" = katakana. */
+function row(prefix: 'h' | 'k', chars: string, romaji: string[]): Kana[] {
+  const script: Script = prefix === 'h' ? 'hiragana' : 'katakana';
+  return [...chars].map((char, i) => ({ id: `${prefix}-${romaji[i]}`, char, romaji: romaji[i], script }));
 }
 
-export type Meeting = {
-    id: string;
-    fase: 1 | 2 | 3;
-    kind: 'materi' | 'tes';
-    title: string;
-    kana: Kana[];
-    words: string[];
-    contoh?: {
-        text: string;
-        ro: string;
-        arti: string;
-    };
-};
+const KANA_LIST: Kana[] = [
+  ...row('h', 'あいうえお', VOWEL),
+  ...row('h', 'かきくけこ', KA),
+  ...row('h', 'さしすせそ', SA),
+  ...row('k', 'アイウエオ', VOWEL),
+  ...row('k', 'カキクケコ', KA),
+  { id: 'kj-nichi', char: '日', romaji: 'nichi / hi', meaning: 'hari, matahari', script: 'kanji' },
+  { id: 'kj-jin', char: '人', romaji: 'jin / hito', meaning: 'orang', script: 'kanji' },
+];
 
-export type Token = {
-    t: string;
-    r?: string;
-    ro?: string;
-    m?: string;
-    k?: 'kotoba' | 'bunpo';
-    w?: string;
-    note?: string;
-};
+const ids = (prefix: 'h' | 'k', romaji: string[]) => romaji.map((r) => `${prefix}-${r}`);
 
-export type StoryLine = {
-    who: string;
-    tokens: Token[];
-    arti: string;
-};
-
-export type Story = {
-    id: string;
-    title: string;
-    part: number;
-    afterMeeting: string;
-    highlightFrom: string;
-    lines: StoryLine[];
-};
-
-export const WORDS: Record<string, Word> = {
+// ---------- Kosakata ----------
+const WORD_LIST: Word[] = [
   // m1 · あ
-  ai: { id: 'ai', kana: 'あい', ro: 'ai', arti: 'cinta', jenis: 'kata benda' },
-  ie: { id: 'ie', kana: 'いえ', ro: 'ie', arti: 'rumah', jenis: 'kata benda' },
-  ue: { id: 'ue', kana: 'うえ', ro: 'ue', arti: 'atas', jenis: 'kata benda' },
-  ao: { id: 'ao', kana: 'あお', ro: 'ao', arti: 'biru', jenis: 'kata benda' },
+  { id: 'ai', kana: 'あい', romaji: 'ai', meaning: 'cinta', partOfSpeech: 'kata benda' },
+  { id: 'ie', kana: 'いえ', romaji: 'ie', meaning: 'rumah', partOfSpeech: 'kata benda' },
+  { id: 'ue', kana: 'うえ', romaji: 'ue', meaning: 'atas', partOfSpeech: 'kata benda' },
+  { id: 'ao', kana: 'あお', romaji: 'ao', meaning: 'biru', partOfSpeech: 'kata benda' },
   // m2 · か
-  kao: { id: 'kao', kana: 'かお', ro: 'kao', arti: 'wajah', jenis: 'kata benda' },
-  aka: { id: 'aka', kana: 'あか', ro: 'aka', arti: 'merah', jenis: 'kata benda' },
-  koko: { id: 'koko', kana: 'ここ', ro: 'koko', arti: 'di sini', jenis: 'kata tunjuk' },
-  kiku: { id: 'kiku', kana: 'きく', ro: 'kiku', arti: 'mendengar; bertanya', jenis: 'kata kerja' },
+  { id: 'kao', kana: 'かお', romaji: 'kao', meaning: 'wajah', partOfSpeech: 'kata benda' },
+  { id: 'aka', kana: 'あか', romaji: 'aka', meaning: 'merah', partOfSpeech: 'kata benda' },
+  { id: 'koko', kana: 'ここ', romaji: 'koko', meaning: 'di sini', partOfSpeech: 'kata tunjuk' },
+  { id: 'kiku', kana: 'きく', romaji: 'kiku', meaning: 'mendengar; bertanya', partOfSpeech: 'kata kerja' },
   // m3 · さ
-  asa: { id: 'asa', kana: 'あさ', ro: 'asa', arti: 'pagi', jenis: 'kata benda' },
-  kasa: { id: 'kasa', kana: 'かさ', ro: 'kasa', arti: 'payung', jenis: 'kata benda' },
-  isu: { id: 'isu', kana: 'いす', ro: 'isu', arti: 'kursi', jenis: 'kata benda' },
-  soko: { id: 'soko', kana: 'そこ', ro: 'soko', arti: 'di situ', jenis: 'kata tunjuk' },
+  { id: 'asa', kana: 'あさ', romaji: 'asa', meaning: 'pagi', partOfSpeech: 'kata benda' },
+  { id: 'kasa', kana: 'かさ', romaji: 'kasa', meaning: 'payung', partOfSpeech: 'kata benda' },
+  { id: 'isu', kana: 'いす', romaji: 'isu', meaning: 'kursi', partOfSpeech: 'kata benda' },
+  { id: 'soko', kana: 'そこ', romaji: 'soko', meaning: 'di situ', partOfSpeech: 'kata tunjuk' },
   // m5 · カ
-  kokoa: { id: 'kokoa', kana: 'ココア', ro: 'kokoa', arti: 'cokelat panas', jenis: 'kata benda' },
-  keeki: { id: 'keeki', kana: 'ケーキ', ro: 'kēki', arti: 'kue', jenis: 'kata benda' },
+  { id: 'kokoa', kana: 'ココア', romaji: 'kokoa', meaning: 'cokelat panas', partOfSpeech: 'kata benda' },
+  { id: 'keeki', kana: 'ケーキ', romaji: 'kēki', meaning: 'kue', partOfSpeech: 'kata benda' },
   // m6 · kanji
-  nihon: { id: 'nihon', kana: 'にほん', kanji: '日本', ro: 'nihon', arti: 'Jepang', jenis: 'kata benda' },
-  hito: { id: 'hito', kana: 'ひと', kanji: '人', ro: 'hito', arti: 'orang', jenis: 'kata benda' },
-  nihonjin: { id: 'nihonjin', kana: 'にほんじん', kanji: '日本人', ro: 'nihonjin', arti: 'orang Jepang', jenis: 'kata benda' },
-};
-
-const row = (s: string, r: string[]): Kana[] => [...s].map((ch, i) => ({ ch, ro: r[i] }));
-const V = ['a', 'i', 'u', 'e', 'o'];
-const K = ['ka', 'ki', 'ku', 'ke', 'ko'];
-const S = ['sa', 'shi', 'su', 'se', 'so'];
-
-export const MEETINGS: Meeting[] = [
-  { id: 'm1', fase: 1, kind: 'materi', title: 'Baris あ', kana: row('あいうえお', V), words: ['ai', 'ie', 'ue', 'ao'],
-    contoh: { text: 'あお', ro: 'ao', arti: 'biru' } },
-  { id: 'm2', fase: 1, kind: 'materi', title: 'Baris か', kana: row('かきくけこ', K), words: ['kao', 'aka', 'koko', 'kiku'],
-    contoh: { text: 'あか', ro: 'aka', arti: 'merah' } },
-  { id: 'm3', fase: 1, kind: 'materi', title: 'Baris さ', kana: row('さしすせそ', S), words: ['asa', 'kasa', 'isu', 'soko'],
-    contoh: { text: 'かさ', ro: 'kasa', arti: 'payung' } },
-  { id: 't1', fase: 1, kind: 'tes', title: 'Mini tes hiragana', kana: [], words: [] },
-  { id: 'm4', fase: 2, kind: 'materi', title: 'Baris ア', kana: row('アイウエオ', V), words: [] },
-  { id: 'm5', fase: 2, kind: 'materi', title: 'Baris カ', kana: row('カキクケコ', K), words: ['kokoa', 'keeki'],
-    contoh: { text: 'ココア', ro: 'kokoa', arti: 'cokelat panas' } },
-  { id: 't2', fase: 2, kind: 'tes', title: 'Mini tes katakana', kana: [], words: [] },
-  { id: 'm6', fase: 3, kind: 'materi', title: '日・人',
-    kana: [{ ch: '日', ro: 'nichi / hi', arti: 'hari, matahari' }, { ch: '人', ro: 'jin / hito', arti: 'orang' }],
-    words: ['nihon', 'hito', 'nihonjin'],
-    contoh: { text: '日本人', ro: 'nihonjin', arti: 'orang Jepang' } },
+  { id: 'nihon', kana: 'にほん', kanji: '日本', romaji: 'nihon', meaning: 'Jepang', partOfSpeech: 'kata benda' },
+  { id: 'hito', kana: 'ひと', kanji: '人', romaji: 'hito', meaning: 'orang', partOfSpeech: 'kata benda' },
+  { id: 'nihonjin', kana: 'にほんじん', kanji: '日本人', romaji: 'nihonjin', meaning: 'orang Jepang', partOfSpeech: 'kata benda' },
 ];
 
-export const FASE_TITLE: Record<number, string> = { 1: 'Hiragana', 2: 'Katakana', 3: 'Kanji' };
+// ---------- Pertemuan ----------
+const MEETINGS: Meeting[] = [
+  { id: 'm1', code: 'm1', phase: 1, kind: 'materi', title: 'Baris あ', order: 1,
+    kanaIds: ids('h', VOWEL), wordIds: ['ai', 'ie', 'ue', 'ao'],
+    example: { text: 'あお', romaji: 'ao', meaning: 'biru' } },
+  { id: 'm2', code: 'm2', phase: 1, kind: 'materi', title: 'Baris か', order: 2,
+    kanaIds: ids('h', KA), wordIds: ['kao', 'aka', 'koko', 'kiku'],
+    example: { text: 'あか', romaji: 'aka', meaning: 'merah' } },
+  { id: 'm3', code: 'm3', phase: 1, kind: 'materi', title: 'Baris さ', order: 3,
+    kanaIds: ids('h', SA), wordIds: ['asa', 'kasa', 'isu', 'soko'],
+    example: { text: 'かさ', romaji: 'kasa', meaning: 'payung' } },
+  { id: 't1', code: 't1', phase: 1, kind: 'tes', title: 'Mini tes hiragana', order: 4, kanaIds: [], wordIds: [] },
+  { id: 'm4', code: 'm4', phase: 2, kind: 'materi', title: 'Baris ア', order: 5,
+    kanaIds: ids('k', VOWEL), wordIds: [] },
+  { id: 'm5', code: 'm5', phase: 2, kind: 'materi', title: 'Baris カ', order: 6,
+    kanaIds: ids('k', KA), wordIds: ['kokoa', 'keeki'],
+    example: { text: 'ココア', romaji: 'kokoa', meaning: 'cokelat panas' } },
+  { id: 't2', code: 't2', phase: 2, kind: 'tes', title: 'Mini tes katakana', order: 7, kanaIds: [], wordIds: [] },
+  { id: 'm6', code: 'm6', phase: 3, kind: 'materi', title: '日・人', order: 8,
+    kanaIds: ['kj-nichi', 'kj-jin'], wordIds: ['nihon', 'hito', 'nihonjin'],
+    example: { text: '日本人', romaji: 'nihonjin', meaning: 'orang Jepang' } },
+];
 
-export const STORIES: Story[] = [
+export const PHASE_TITLE: Record<number, string> = { 1: 'Hiragana', 2: 'Katakana', 3: 'Kanji' };
+
+// ---------- Cerita ----------
+const DESU = { text: 'です', romaji: 'desu', meaning: 'adalah (sopan)', type: 'bunpo', note: 'Penutup kalimat sopan.' } as const;
+const WA = { text: 'は', romaji: 'wa', meaning: 'penanda topik', type: 'bunpo', note: 'Partikel は dibaca "wa" saat menandai topik.' } as const;
+
+const STORIES: Story[] = [
   {
-    id: 's1', title: 'Pagi di asrama', part: 1, afterMeeting: 'm3', highlightFrom: 'm3',
+    id: 's1', code: 's1', title: 'Pagi di asrama', part: 1,
+    unlockAfterMeetingId: 'm3', highlightMeetingId: 'm3',
     lines: [
-      { who: 'Sato-san', arti: 'Selamat pagi!', tokens: [
-        { t: 'おはよう', ro: 'ohayō', m: 'selamat pagi (akrab)', k: 'kotoba' }, { t: '！' }] },
-      { who: 'Ayu', arti: 'Sudah pagi, ya.', tokens: [
-        { t: 'あさ', ro: 'asa', m: 'pagi', k: 'kotoba', w: 'asa' },
-        { t: 'です', ro: 'desu', m: 'adalah (sopan)', k: 'bunpo', note: 'Penutup kalimat sopan.' },
-        { t: 'ね', ro: 'ne', m: '…ya, kan?', k: 'bunpo', note: 'Partikel di akhir kalimat untuk mencari persetujuan.' },
-        { t: '。' }] },
-      { who: 'Sato-san', arti: 'Payungnya (di mana)?', tokens: [
-        { t: 'かさ', ro: 'kasa', m: 'payung', k: 'kotoba', w: 'kasa' },
-        { t: 'は', ro: 'wa', m: 'penanda topik', k: 'bunpo', note: 'Partikel は dibaca "wa" saat menandai topik.' },
-        { t: '？' }] },
-      { who: 'Ayu', arti: 'Di sini.', tokens: [
-        { t: 'ここ', ro: 'koko', m: 'di sini', k: 'kotoba', w: 'koko' },
-        { t: 'です', ro: 'desu', m: 'adalah (sopan)', k: 'bunpo', note: 'Penutup kalimat sopan.' },
-        { t: '。' }] },
+      { speaker: 'Sato-san', meaning: 'Selamat pagi!', tokens: [
+        { text: 'おはよう', romaji: 'ohayō', meaning: 'selamat pagi (akrab)', type: 'kotoba' }, { text: '！' }] },
+      { speaker: 'Ayu', meaning: 'Sudah pagi, ya.', tokens: [
+        { text: 'あさ', romaji: 'asa', meaning: 'pagi', type: 'kotoba', wordId: 'asa' },
+        DESU,
+        { text: 'ね', romaji: 'ne', meaning: '…ya, kan?', type: 'bunpo', note: 'Partikel di akhir kalimat untuk mencari persetujuan.' },
+        { text: '。' }] },
+      { speaker: 'Sato-san', meaning: 'Payungnya (di mana)?', tokens: [
+        { text: 'かさ', romaji: 'kasa', meaning: 'payung', type: 'kotoba', wordId: 'kasa' }, WA, { text: '？' }] },
+      { speaker: 'Ayu', meaning: 'Di sini.', tokens: [
+        { text: 'ここ', romaji: 'koko', meaning: 'di sini', type: 'kotoba', wordId: 'koko' }, DESU, { text: '。' }] },
     ],
   },
   {
-    id: 's2', title: 'Hari pertama di Jepang', part: 1, afterMeeting: 'm6', highlightFrom: 'm6',
+    id: 's2', code: 's2', title: 'Hari pertama di Jepang', part: 1,
+    unlockAfterMeetingId: 'm6', highlightMeetingId: 'm6',
     lines: [
-      { who: 'Sato-san', arti: 'Apakah ini pertama kali ke Jepang?', tokens: [
-        { t: '日本', r: 'にほん', ro: 'nihon', m: 'Jepang', k: 'kotoba', w: 'nihon' },
-        { t: 'は', ro: 'wa', m: 'penanda topik', k: 'bunpo', note: 'Partikel は dibaca "wa" saat menandai topik.' },
-        { t: 'はじめて', ro: 'hajimete', m: 'pertama kali', k: 'kotoba' },
-        { t: 'です', ro: 'desu', m: 'adalah (sopan)', k: 'bunpo' },
-        { t: 'か', ro: 'ka', m: 'penanda tanya', k: 'bunpo', note: 'Partikel か di akhir kalimat mengubahnya jadi pertanyaan.' },
-        { t: '？' }] },
-      { who: 'Ayu', arti: 'Ya. Saya orang Indonesia.', tokens: [
-        { t: 'はい', ro: 'hai', m: 'ya', k: 'kotoba' }, { t: '。' },
-        { t: 'インドネシア', ro: 'indoneshia', m: 'Indonesia', k: 'kotoba' },
-        { t: 'の', ro: 'no', m: 'milik / dari', k: 'bunpo', note: 'Partikel の menghubungkan dua kata benda (A の B = B dari A).' },
-        { t: '人', r: 'ひと', ro: 'hito', m: 'orang', k: 'kotoba', w: 'hito' },
-        { t: 'です', ro: 'desu', m: 'adalah (sopan)', k: 'bunpo' }, { t: '。' }] },
-      { who: 'Sato-san', arti: 'Mohon kerja samanya.', tokens: [
-        { t: 'よろしく', ro: 'yoroshiku', m: 'mohon bantuannya', k: 'kotoba' },
-        { t: 'おねがいします', ro: 'onegaishimasu', m: 'saya mohon', k: 'kotoba' }, { t: '。' }] },
+      { speaker: 'Sato-san', meaning: 'Apakah ini pertama kali ke Jepang?', tokens: [
+        { text: '日本', furigana: 'にほん', romaji: 'nihon', meaning: 'Jepang', type: 'kotoba', wordId: 'nihon' },
+        WA,
+        { text: 'はじめて', romaji: 'hajimete', meaning: 'pertama kali', type: 'kotoba' },
+        DESU,
+        { text: 'か', romaji: 'ka', meaning: 'penanda tanya', type: 'bunpo', note: 'Partikel か di akhir kalimat mengubahnya jadi pertanyaan.' },
+        { text: '？' }] },
+      { speaker: 'Ayu', meaning: 'Ya. Saya orang Indonesia.', tokens: [
+        { text: 'はい', romaji: 'hai', meaning: 'ya', type: 'kotoba' }, { text: '。' },
+        { text: 'インドネシア', romaji: 'indoneshia', meaning: 'Indonesia', type: 'kotoba' },
+        { text: 'の', romaji: 'no', meaning: 'milik / dari', type: 'bunpo', note: 'Partikel の menghubungkan dua kata benda (A の B = B dari A).' },
+        { text: '人', furigana: 'ひと', romaji: 'hito', meaning: 'orang', type: 'kotoba', wordId: 'hito' },
+        DESU, { text: '。' }] },
+      { speaker: 'Sato-san', meaning: 'Mohon kerja samanya.', tokens: [
+        { text: 'よろしく', romaji: 'yoroshiku', meaning: 'mohon bantuannya', type: 'kotoba' },
+        { text: 'おねがいします', romaji: 'onegaishimasu', meaning: 'saya mohon', type: 'kotoba' }, { text: '。' }] },
     ],
   },
 ];
 
-export type Question = {
-  id: string;
-  section: 0 | 1 | 2 | 3;
-  prompt: string;
-  jp?: string;
-  audio?: string;
-  options: string[];
-  answer: number;
+// ---------- Simulasi JFT-Basic: 12 soal, 4 bagian, 15 menit ----------
+const JFT_SET: QuestionSet = {
+  id: 'jft-sim-1',
+  exam: 'JFT',
+  title: 'Simulasi JFT-Basic 1',
+  minutes: 15,
+  sections: ['Huruf & kosakata', 'Percakapan & ekspresi', 'Mendengar', 'Membaca'],
+  questions: [
+    { id: 'q1', section: 0, prompt: 'Bacaan yang benar:', textJp: 'かさ', options: ['sake', 'kasa', 'kusa', 'sasa'], answerIndex: 1,
+      explanation: 'か = ka, さ = sa → kasa (payung).' },
+    { id: 'q2', section: 0, prompt: 'Arti kata ini:', textJp: 'あさ', options: ['pagi', 'malam', 'payung', 'kursi'], answerIndex: 0,
+      explanation: 'あさ (asa) artinya pagi.' },
+    { id: 'q3', section: 0, prompt: 'Cara baca kanji ini:', textJp: '日本', options: ['ひと', 'にちよう', 'にほん', 'ほんじつ'], answerIndex: 2,
+      explanation: '日本 dibaca にほん (nihon), artinya Jepang.' },
+    { id: 'q4', section: 1, prompt: 'Pilih jawaban B yang tepat.', textJp: 'A：おはようございます。\nB：（　　）',
+      options: ['こんばんは。', 'おはようございます。', 'さようなら。', 'いただきます。'], answerIndex: 1,
+      explanation: 'Salam pagi dibalas dengan salam pagi juga.' },
+    { id: 'q5', section: 1, prompt: 'Ucapan saat bertemu seseorang untuk pertama kali:',
+      options: ['おやすみなさい。', 'ごちそうさま。', 'はじめまして。', 'いってきます。'], answerIndex: 2,
+      explanation: 'はじめまして = senang berkenalan (pertemuan pertama).' },
+    { id: 'q6', section: 1, prompt: 'Ucapan untuk berterima kasih:',
+      options: ['ごめんなさい。', 'ありがとうございます。', 'おはようございます。', 'さようなら。'], answerIndex: 1,
+      explanation: 'ありがとうございます = terima kasih (sopan).' },
+    { id: 'q7', section: 2, prompt: 'Dengarkan, lalu pilih artinya.', audioText: 'かさ',
+      options: ['pagi', 'kursi', 'payung', 'wajah'], answerIndex: 2, explanation: 'Yang dibacakan: かさ (kasa) = payung.' },
+    { id: 'q8', section: 2, prompt: 'Dengarkan, lalu pilih artinya.', audioText: 'ここです',
+      options: ['Di situ.', 'Di sini.', 'Pagi.', 'Payung.'], answerIndex: 1, explanation: 'ここです (koko desu) = di sini.' },
+    { id: 'q9', section: 2, prompt: 'Dengarkan, lalu pilih artinya.', audioText: 'にほんじんです',
+      options: ['Orang Indonesia.', 'Jepang.', 'Orang Jepang.', 'Orang.'], answerIndex: 2,
+      explanation: 'にほんじん (nihonjin) = orang Jepang.' },
+    { id: 'q10', section: 3, prompt: 'Apa arti kalimat ini?', textJp: 'わたしは インドネシアじんです。',
+      options: ['Saya orang Jepang.', 'Saya orang Indonesia.', 'Saya di Indonesia.', 'Ini Indonesia.'], answerIndex: 1,
+      explanation: 'わたし = saya, インドネシアじん = orang Indonesia.' },
+    { id: 'q11', section: 3, prompt: 'Apa arti kalimat ini?', textJp: 'いすは あそこです。',
+      options: ['Kursi ada di sini.', 'Ini kursi.', 'Kursi ada di sana.', 'Payung ada di sana.'], answerIndex: 2,
+      explanation: 'いす = kursi, あそこ = di sana.' },
+    { id: 'q12', section: 3, prompt: 'Apa arti kalimat ini?', textJp: 'あさ 9じに きます。',
+      options: ['Datang jam 9 pagi.', 'Pulang jam 9 pagi.', 'Datang jam 9 malam.', 'Pergi jam 9 malam.'], answerIndex: 0,
+      explanation: 'あさ = pagi, 9じ = jam 9, きます = datang.' },
+  ],
 };
 
-export const JFT_SECTIONS = ['Huruf & kosakata', 'Percakapan & ekspresi', 'Mendengar', 'Membaca'];
-export const JFT_MINUTES = 15;
+// ---------- Gabungkan ----------
+const byId = <T extends { id: string }>(list: T[]): Record<string, T> =>
+  Object.fromEntries(list.map((x) => [x.id, x]));
 
-export const SIMULASI_JFT: Question[] = [
-  { id: 'q1', section: 0, prompt: 'Bacaan yang benar:', jp: 'かさ', options: ['sake', 'kasa', 'kusa', 'sasa'], answer: 1 },
-  { id: 'q2', section: 0, prompt: 'Arti kata ini:', jp: 'あさ', options: ['pagi', 'malam', 'payung', 'kursi'], answer: 0 },
-  { id: 'q3', section: 0, prompt: 'Cara baca kanji ini:', jp: '日本', options: ['ひと', 'にちよう', 'にほん', 'ほんじつ'], answer: 2 },
-  { id: 'q4', section: 1, prompt: 'Pilih jawaban B yang tepat.', jp: 'A：おはようございます。\nB：（　　）',
-    options: ['こんばんは。', 'おはようございます。', 'さようなら。', 'いただきます。'], answer: 1 },
-  { id: 'q5', section: 1, prompt: 'Ucapan saat bertemu seseorang untuk pertama kali:',
-    options: ['おやすみなさい。', 'ごちそうさま。', 'はじめまして。', 'いってきます。'], answer: 2 },
-  { id: 'q6', section: 1, prompt: 'Ucapan untuk berterima kasih:',
-    options: ['ごめんなさい。', 'ありがとうございます。', 'おはようございます。', 'さようなら。'], answer: 1 },
-  { id: 'q7', section: 2, prompt: 'Dengarkan, lalu pilih artinya.', audio: 'かさ', options: ['pagi', 'kursi', 'payung', 'wajah'], answer: 2 },
-  { id: 'q8', section: 2, prompt: 'Dengarkan, lalu pilih artinya.', audio: 'ここです', options: ['Di situ.', 'Di sini.', 'Pagi.', 'Payung.'], answer: 1 },
-  { id: 'q9', section: 2, prompt: 'Dengarkan, lalu pilih artinya.', audio: 'にほんじんです', options: ['Orang Indonesia.', 'Jepang.', 'Orang Jepang.', 'Orang.'], answer: 2 },
-  { id: 'q10', section: 3, prompt: 'Apa arti kalimat ini?', jp: 'わたしは インドネシアじんです。',
-    options: ['Saya orang Jepang.', 'Saya orang Indonesia.', 'Saya di Indonesia.', 'Ini Indonesia.'], answer: 1 },
-  { id: 'q11', section: 3, prompt: 'Apa arti kalimat ini?', jp: 'いすは あそこです。',
-    options: ['Kursi ada di sini.', 'Ini kursi.', 'Kursi ada di sana.', 'Payung ada di sana.'], answer: 2 },
-  { id: 'q12', section: 3, prompt: 'Apa arti kalimat ini?', jp: 'あさ 9じに きます。',
-    options: ['Datang jam 9 pagi.', 'Pulang jam 9 pagi.', 'Datang jam 9 malam.', 'Pergi jam 9 malam.'], answer: 0 },
-];
+export const BUNDLED_CONTENT: AppContent = {
+  version: 0, // 0 = bawaan; konten dari server selalu > 0
+  kana: byId(KANA_LIST),
+  words: byId(WORD_LIST),
+  meetings: [...MEETINGS].sort((a, b) => a.order - b.order),
+  stories: STORIES,
+  questionSets: [JFT_SET],
+};
