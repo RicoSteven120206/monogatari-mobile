@@ -1,7 +1,7 @@
-import { createEmptyCard, fsrs, generatorParameters, Rating, type Card, type Grade } from 'ts-fsrs';
+import { createEmptyCard, fsrs, generatorParameters, Rating, State, type Card, type Grade } from 'ts-fsrs';
 import { daysBetween, parseDayKey } from './date';
 
-export { Rating };
+export { Rating, State };
 export type { Grade };
 
 export const REQUEST_RETENTION = 0.9;
@@ -87,6 +87,11 @@ export function previewIntervals(card: StoredCard, opts: SchedulerOptions): Reco
     good: preview[Rating.Good].card.scheduled_days,
     easy: preview[Rating.Easy].card.scheduled_days,
   };
+}
+
+/** Ubah angka dari server (0..3) menjadi State. Nilai aneh dianggap kartu baru. */
+export function toState(n: number): State {
+  return n === State.Learning || n === State.Review || n === State.Relearning ? n : State.New;
 }
 
 export function isDue(card: StoredCard, now: Date = new Date()): boolean {
