@@ -1,0 +1,315 @@
+import { ENV } from '@/config/env';
+import { cardIdsForMeeting } from '@/lib/cards';
+import { dayKey } from '@/lib/date';
+import type { AttemptResult } from '@/lib/exam';
+import { newStoredCard, reviewStoredCard, type Grade } from '@/lib/fsrs';
+import { uuid } from '@/lib/id';
+import type { MeResponse, ProfileDto } from '@/services/api/types';
+import { onSessionExpired, restoreSession } from '@/services/auth/authService';
+import { mergeProgress } from '@/services/sync/progressMapper';
+import { createEvent, removeAccepted } from '@/services/sync/syncService';
+import type { OutboxEvent, OutboxEventType, SyncedProgress } from '@/types/progress';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+    createContext,
+    useCallback,
+    useContext,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    type ReactNode,
+} from 'react';
+import { AppState as RNAppState } from 'react-native';
+import { useContentStore } from './ContentStore';
+import { initialState, normalize } from './initialState';
+import type { AppState, Attempt, AuthUser, Profile } from './types';
+
+// ---------- konversi profil ↔ API ----------
+export function profileToDto(p: Profile): ProfileDto {
+  return {
+    exam: p.exam,
+    exam_date: p.examDate,
+    daily_minutes: p.dailyMinutes,
+    help_mode: p.helpMode,
+    started_at: p.startedAt,
+  };
+}
+
+function profileFromDto(d: ProfileDto): Partial<Profile> {
+  return {
+    onboarded: true,
+    exam: d.exam,
+    examDate: d.exam_date,
+    dailyMinutes: d.daily_minutes,
+    helpMode: d.help_mode,
+    startedAt: d.started_at,
+  };
+}
+
+// ---------- event helper ----------
+const withEvent = (s: AppState, type: OutboxEventType, payload: Record<string, unknown>): OutboxEvent[] => [
+  ...s.outbox,
+  createEvent(type, payload),
+];
+
+// ---------- tipe context ----------
+type Actions = {
+  updateProfile: (p: Partial<Profile>) => void;
+  completeMeeting: (meetingId: string) => void;
+  reviewCard: (cardId: string, grade: Grade) => void;
+  addStudyTime: (seconds: number) => void;
+  completeStory: (storyId: string) => void;
+  saveAttempt: (result: AttemptResult) => Attempt;
+  setTutorialDone: () => void;
+  // akun & sinkron (dipanggil oleh hooks)
+  applySession: (me: MeResponse) => void;
+  markSessionExpired: () => void;
+  mergeRemoteProgress: (remote: SyncedProgress) => void;
+  applySyncResult: (accepted: string[], error: string | null) => void;
+  resetAll: () => Promise<void>;
+};
+
+export type AppCtx = { state: AppState; hydrated: boolean } & Actions;
+
+const Ctx = createContext<AppCtx | null>(null);
+
+export function AppProvider({ children }: { children: ReactNode }) {
+  const { content } = useContentStore();
+  const contentRef = useRef(content);
+  contentRef.current = content;
+
+  const [state, setState] = useState<AppState>(initialState);
+  const [hydrated, setHydrated] = useState(false);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  // ----- muat dari HP -----
+  useEffect(() => {
+    AsyncStorage.getItem(ENV.storageKey)
+      .then((raw) => {
+        if (raw) setState(normalize(JSON.parse(raw) as Partial<AppState>));
+      })
+      .catch((e) => console.warn('[store] gagal memuat data', e))
+      .finally(() => setHydrated(true));
+  }, []);
+
+  // ----- simpan ke HP (ditunda 400 ms) + langsung saat aplikasi ke latar belakang -----
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveNow = useCallback(() => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    AsyncStorage.setItem(ENV.storageKey, JSON.stringify(stateRef.current)).catch((e) =>
+      console.warn('[store] gagal menyimpan', e),
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(saveNow, 400);
+  }, [state, hydrated, saveNow]);
+
+  useEffect(() => {
+    const sub = RNAppState.addEventListener('change', (s) => {
+      if (s !== 'active' && hydrated) saveNow();
+    });
+    return () => sub.remove();
+  }, [hydrated, saveNow]);
+
+  // ----- aksi belajar -----
+  const updateProfile = useCallback((p: Partial<Profile>) => {
+    setState((s) => {
+      const profile = { ...s.profile, ...p };
+      return { ...s, profile, outbox: withEvent(s, 'profile', { ...profileToDto(profile), name: profile.name }) };
+    });
+  }, []);
+
+  const completeMeeting = useCallback((meetingId: string) => {
+    setState((s) => {
+      if (s.meetingsDone[meetingId]) return s;
+      const cards = { ...s.cards };
+      for (const id of cardIdsForMeeting(contentRef.current, meetingId)) {
+        if (!cards[id]) cards[id] = newStoredCard();
+      }
+      return {
+        ...s,
+        cards,
+        meetingsDone: { ...s.meetingsDone, [meetingId]: dayKey() },
+        outbox: withEvent(s, 'meeting', { meeting_id: meetingId }),
+      };
+    });
+  }, []);
+
+  const reviewCard = useCallback((cardId: string, grade: Grade) => {
+    setState((s) => {
+      const card = s.cards[cardId];
+      if (!card) return s;
+      const next = reviewStoredCard(card, grade, { premium: s.profile.premium, examDate: s.profile.examDate });
+      const k = dayKey();
+      const day = s.activity[k] ?? { seconds: 0, reviews: 0 };
+      return {
+        ...s,
+        cards: { ...s.cards, [cardId]: next },
+        activity: { ...s.activity, [k]: { ...day, reviews: day.reviews + 1 } },
+        outbox: withEvent(s, 'review', { card_id: cardId, grade, card: next }),
+      };
+    });
+  }, []);
+
+  const addStudyTime = useCallback((seconds: number) => {
+    const sec = Math.round(seconds);
+    if (sec <= 0) return;
+    setState((s) => {
+      const k = dayKey();
+      const day = s.activity[k] ?? { seconds: 0, reviews: 0 };
+      const next = { ...day, seconds: day.seconds + sec };
+      // payload berisi TOTAL hari itu → server cukup menimpa (upsert) per hari
+      return {
+        ...s,
+        activity: { ...s.activity, [k]: next },
+        outbox: withEvent(s, 'activity', { day: k, seconds: next.seconds, reviews: next.reviews }),
+      };
+    });
+  }, []);
+
+  const completeStory = useCallback((storyId: string) => {
+    setState((s) => ({
+      ...s,
+      storiesDone: { ...s.storiesDone, [storyId]: s.storiesDone[storyId] ?? dayKey() },
+      outbox: withEvent(s, 'story', { story_id: storyId }),
+    }));
+  }, []);
+
+  const saveAttempt = useCallback((result: AttemptResult): Attempt => {
+    const attempt: Attempt = { ...result, id: uuid(), at: new Date().toISOString() };
+    setState((s) => ({
+      ...s,
+      attempts: [attempt, ...s.attempts],
+      outbox: withEvent(s, 'attempt', {
+        attempt_id: attempt.id,
+        exam: attempt.exam,
+        question_set_id: attempt.questionSetId,
+        correct: attempt.correct,
+        total: attempt.total,
+        score: attempt.score,
+        passed: attempt.passed,
+        per_section: attempt.perSection,
+        wrong_question_ids: attempt.wrongQuestionIds,
+        answers: attempt.answers,
+      }),
+    }));
+    return attempt;
+  }, []);
+
+  const setTutorialDone = useCallback(() => setState((s) => ({ ...s, tutorialDone: true })), []);
+
+  // ----- akun -----
+  const applySession = useCallback((me: MeResponse) => {
+    setState((s) => {
+      const user: AuthUser = { id: me.user.id, name: me.user.name, email: me.user.email };
+      const sub = me.subscription;
+      let profile: Profile = {
+        ...s.profile,
+        name: s.profile.name || me.user.name,
+        premium: sub.active,
+        premiumUntil: sub.expires_at,
+      };
+      let outbox = s.outbox;
+      if (me.profile) {
+        // profil di server menang (misalnya login di HP baru)
+        profile = { ...profile, ...profileFromDto(me.profile) };
+      } else if (s.profile.onboarded) {
+        // akun baru: kirim profil dari HP ke server
+        outbox = withEvent(s, 'profile', { ...profileToDto(profile), name: profile.name });
+      }
+      return { ...s, profile, outbox, auth: { status: 'signed_in', user } };
+    });
+  }, []);
+
+  const markSessionExpired = useCallback(() => {
+    setState((s) => (s.auth.status === 'signed_in' ? { ...s, auth: { status: 'expired', user: s.auth.user } } : s));
+  }, []);
+
+  const mergeRemoteProgress = useCallback((remote: SyncedProgress) => {
+    setState((s) => {
+      const merged = mergeProgress({ cards: s.cards, meetingsDone: s.meetingsDone, storiesDone: s.storiesDone }, remote);
+      return { ...s, ...merged };
+    });
+  }, []);
+
+  const applySyncResult = useCallback((accepted: string[], error: string | null) => {
+    setState((s) => ({
+      ...s,
+      outbox: removeAccepted(s.outbox, accepted),
+      sync: {
+        lastSyncedAt: accepted.length > 0 || !error ? new Date().toISOString() : s.sync.lastSyncedAt,
+        lastError: error,
+      },
+    }));
+  }, []);
+
+  const resetAll = useCallback(async () => {
+    setState(initialState());
+    await AsyncStorage.removeItem(ENV.storageKey).catch(() => {});
+  }, []);
+
+  // ----- pulihkan sesi saat aplikasi dibuka -----
+  useEffect(() => {
+    if (!hydrated) return;
+    let alive = true;
+    restoreSession().then((res) => {
+      if (!alive) return;
+      if (res.status === 'online') applySession(res.me);
+      if (res.status === 'expired') markSessionExpired();
+      // 'guest' dan 'offline': tidak ada yang diubah
+    });
+    const stop = onSessionExpired(markSessionExpired);
+    return () => {
+      alive = false;
+      stop();
+    };
+  }, [hydrated, applySession, markSessionExpired]);
+
+  const value = useMemo<AppCtx>(
+    () => ({
+      state,
+      hydrated,
+      updateProfile,
+      completeMeeting,
+      reviewCard,
+      addStudyTime,
+      completeStory,
+      saveAttempt,
+      setTutorialDone,
+      applySession,
+      markSessionExpired,
+      mergeRemoteProgress,
+      applySyncResult,
+      resetAll,
+    }),
+    [
+      state,
+      hydrated,
+      updateProfile,
+      completeMeeting,
+      reviewCard,
+      addStudyTime,
+      completeStory,
+      saveAttempt,
+      setTutorialDone,
+      applySession,
+      markSessionExpired,
+      mergeRemoteProgress,
+      applySyncResult,
+      resetAll,
+    ],
+  );
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+export function useApp(): AppCtx {
+  const ctx = useContext(Ctx);
+  if (!ctx) throw new Error('useApp harus dipakai di dalam <AppProvider>');
+  return ctx;
+}
