@@ -1,18 +1,79 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
+import { useSync } from '@/hooks/useSync';
+import { AppProvider, useApp } from '@/store/AppStore';
+import { ContentProvider, useContentStore } from '@/store/ContentStore';
+import { colors } from '@/theme/index';
+import {
+  PlusJakartaSans_400Regular,
+  PlusJakartaSans_500Medium,
+  PlusJakartaSans_600SemiBold,
+  PlusJakartaSans_700Bold,
+  PlusJakartaSans_800ExtraBold,
+  useFonts,
+} from '@expo-google-fonts/plus-jakarta-sans';
+import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
+import { ActivityIndicator, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
+void SplashScreen.preventAutoHideAsync().catch(() => {});
 
-SplashScreen.preventAutoHideAsync();
+function AutoSync() {
+  useSync({ auto: true });
+  return null;
+}
 
-export default function TabLayout() {
-  const colorScheme = useColorScheme();
+function RootStack() {
+  const { hydrated } = useApp();
+  const { ready: contentReady } = useContentStore();
+  const [fontsLoaded, fontError] = useFonts({
+    PlusJakartaSans_400Regular,
+    PlusJakartaSans_500Medium,
+    PlusJakartaSans_600SemiBold,
+    PlusJakartaSans_700Bold,
+    PlusJakartaSans_800ExtraBold,
+  });
+  const ready = hydrated && contentReady && (fontsLoaded || !!fontError);
+
+  useEffect(() => {
+    if (ready) void SplashScreen.hideAsync().catch(() => {});
+  }, [ready]);
+
+  if (!ready) {
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.paper }}>
+        <ActivityIndicator color={colors.red} />
+      </View>
+    );
+  }
+
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
-    </ThemeProvider>
+    <>
+      <AutoSync />
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.paper }, animation: 'slide_from_right' }}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
+        <Stack.Screen name="masuk" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="flashcard" options={{ gestureEnabled: false }} />
+        <Stack.Screen name="materi/[id]" />
+        <Stack.Screen name="cerita/[id]" />
+        <Stack.Screen name="simulasi" options={{ gestureEnabled: false }} />
+        <Stack.Screen name="premium" options={{ presentation: 'modal' }} />
+      </Stack>
+    </>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <SafeAreaProvider>
+      <ContentProvider>
+        <AppProvider>
+          <StatusBar style="dark" />
+          <RootStack />
+        </AppProvider>
+      </ContentProvider>
+    </SafeAreaProvider>
   );
 }

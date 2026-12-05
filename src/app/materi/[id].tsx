@@ -1,0 +1,184 @@
+import { Button, JpText, Surface, Text } from '@/components/atoms';
+import { StatTile, TopBar } from '@/components/molecules';
+import { QuestionCard } from '@/components/organisms';
+import { ScreenTemplate, SessionTemplate } from '@/components/templates';
+import { useContent } from '@/hooks/useContent';
+import { useStudyTimer } from '@/hooks/useStudyTimer';
+import { cardIdsForMeeting, findMeeting } from '@/lib/cards';
+import { buildQuiz } from '@/lib/quiz';
+import { speakJa } from '@/lib/speech';
+import { useApp } from '@/store/AppStore';
+import { meetingLock } from '@/store/selectors';
+import { colors, radius } from '@/theme/index';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
+import { Pressable, View } from 'react-native';
+
+type Phase = 'materi' | 'latihan' | 'selesai';
+
+export default function MateriScreen() {
+  useStudyTimer();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { state, completeMeeting } = useApp();
+  const { content } = useContent();
+  const meeting = findMeeting(content, id ?? '');
+
+  const [phase, setPhase] = useState<Phase>(meeting?.kind === 'tes' ? 'latihan' : 'materi');
+  const [questions] = useState(() => (meeting ? buildQuiz(content, meeting) : []));
+  const [qi, setQi] = useState(0);
+  const [picked, setPicked] = useState<number | null>(null);
+  const [correct, setCorrect] = useState(0);
+  const [focus, setFocus] = useState(0);
+  const [wasDone] = useState(() => !!(meeting && state.meetingsDone[meeting.id]));
+
+  const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
+
+  if (!meeting) {
+    return (
+      <ScreenTemplate header={<TopBar title="Tidak ditemukan" onBack={close} />}>
+        <Text>Pertemuan "{id}" tidak ada.</Text>
+      </ScreenTemplate>
+    );
+  }
+
+  const lock = meetingLock(state, content, meeting);
+  if (lock.locked && phase !== 'selesai') {
+    return (
+      <ScreenTemplate header={<TopBar title={`${meeting.code} · ${meeting.title}`} onBack={close} />}>
+        <Surface tone="warning">
+          <Text variant="h3">🔒 Belum terbuka</Text>
+          <Text variant="small" tone="muted">{lock.reason}.</Text>
+        </Surface>
+        <Button title="Kembali" kind="secondary" onPress={close} />
+      </ScreenTemplate>
+    );
+  }
+
+  // ----- materi -----
+  if (phase === 'materi') {
+    const kana = meeting.kanaIds.map((k) => content.kana[k]).filter(Boolean);
+    const k = kana[focus];
+    return (
+      <ScreenTemplate
+        header={<TopBar title={`${meeting.code} · ${meeting.title}`} onBack={close} right={<Text variant="small" tone="muted">Materi</Text>} />}
+        footer={<Button title="Lanjut ke latihan" onPress={() => setPhase('latihan')} />}>
+        {k ? (
+          <Pressable onPress={() => speakJa(k.char)} accessibilityRole="button" accessibilityLabel={`${k.char}, ${k.romaji}. Ketuk untuk dengar`}>
+            <Surface style={{ alignItems: 'center', paddingVertical: 22 }}>
+              <JpText size={96}>{k.char}</JpText>
+              <Text variant="h2">{k.romaji}</Text>
+              {k.meaning ? <Text>{k.meaning}</Text> : null}
+              <Text variant="small" tone="muted">🔊 ketuk untuk dengar</Text>
+            </Surface>
+          </Pressable>
+        ) : null}
+
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {kana.map((x, i) => (
+            <Pressable
+              key={x.id}
+              onPress={() => { setFocus(i); speakJa(x.char); }}
+              accessibilityRole="button"
+              accessibilityLabel={`${x.char}, ${x.romaji}`}
+              style={{
+                width: 58, height: 58, borderRadius: radius.md, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center',
+                borderColor: i === focus ? colors.red : colors.line, backgroundColor: i === focus ? colors.redSoft : colors.surface,
+              }}>
+              <JpText size={22}>{x.char}</JpText>
+              <Text variant="small" tone="muted" style={{ marginTop: -4 }}>{x.romaji.split(' ')[0]}</Text>
+            </Pressable>
+          ))}
+        </View>
+
+        {meeting.example ? (
+          <Pressable onPress={() => speakJa(meeting.example!.text)} accessibilityRole="button">
+            <Surface>
+              <Text variant="label">Contoh kata</Text>
+              <JpText size={22}>{meeting.example.text}</JpText>
+              <Text variant="small" tone="muted">{meeting.example.romaji} · {meeting.example.meaning} 🔊</Text>
+            </Surface>
+          </Pressable>
+        ) : null}
+
+        {meeting.wordIds.length > 0 ? (
+          <Surface>
+            <Text variant="label">Kosakata baru ({meeting.wordIds.length})</Text>
+            {meeting.wordIds.map((wid) => {
+              const w = content.words[wid];
+              if (!w) return null;
+              return (
+                <Pressable key={wid} onPress={() => speakJa(w.kana)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 3 }} accessibilityRole="button">
+                  <JpText size={18} style={{ minWidth: 78 }}>{w.kanji ?? w.kana}</JpText>
+                  <Text variant="small" tone="muted" style={{ flex: 1 }}>{w.romaji} · {w.meaning}</Text>
+                </Pressable>
+              );
+            })}
+          </Surface>
+        ) : null}
+      </ScreenTemplate>
+    );
+  }
+
+  // ----- latihan / mini tes -----
+  if (phase === 'latihan' && questions.length > 0) {
+    const q = questions[qi];
+    const answered = picked !== null;
+    const last = qi + 1 >= questions.length;
+    const next = () => {
+      if (last) {
+        completeMeeting(meeting.id);
+        setPhase('selesai');
+      } else {
+        setQi(qi + 1);
+        setPicked(null);
+      }
+    };
+    return (
+      <SessionTemplate
+        title={meeting.kind === 'tes' ? meeting.title : 'Latihan'}
+        onClose={close}
+        progress={qi / questions.length}
+        right={<Text variant="small" tone="muted">{qi + 1}/{questions.length}</Text>}
+        footer={answered ? <Button title={last ? 'Selesai' : 'Lanjut'} onPress={next} /> : undefined}>
+        <QuestionCard
+          prompt={q.prompt}
+          textJp={q.textJp}
+          options={q.options}
+          selected={picked}
+          answerIndex={q.answerIndex}
+          reveal
+          bigJp
+          onSelect={(i) => {
+            setPicked(i);
+            if (i === q.answerIndex) setCorrect((c) => c + 1);
+            speakJa(q.speak);
+          }}
+        />
+      </SessionTemplate>
+    );
+  }
+
+  // ----- selesai -----
+  const newCards = cardIdsForMeeting(content, meeting.id).length;
+  const story = content.stories.find((s) => s.unlockAfterMeetingId === meeting.id);
+  const firstFlashcard = !state.tutorialDone && newCards > 0;
+  return (
+    <ScreenTemplate header={<TopBar title={`${meeting.code} · ${meeting.title}`} onBack={() => router.replace('/')} backIcon="close" />}>
+      <View style={{ alignItems: 'center', gap: 6, marginTop: 16 }}>
+        <Text variant="h1" align="center">{meeting.kind === 'tes' ? 'Mini tes selesai' : 'Pertemuan selesai!'}</Text>
+      </View>
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <StatTile value={`${correct}/${questions.length}`} label="benar" tone="green" />
+        {newCards > 0 && !wasDone ? <StatTile value={`+${newCards}`} label="kartu baru" /> : null}
+      </View>
+      {newCards > 0 && !wasDone ? (
+        <Surface tone="info">
+          <Text variant="small">Kartu baru masuk flashcard dan akan muncul lagi sesuai jadwal FSRS.</Text>
+        </Surface>
+      ) : null}
+      {firstFlashcard ? <Button title="Kenalan dengan flashcard" onPress={() => router.replace('/flashcard')} /> : null}
+      {story ? <Button title={`Baca cerita: ${story.title}`} kind="dark" icon="book" onPress={() => router.replace(`/cerita/${story.id}`)} /> : null}
+      <Button title="Kembali ke Beranda" kind="secondary" onPress={() => router.replace('/')} />
+    </ScreenTemplate>
+  );
+}
