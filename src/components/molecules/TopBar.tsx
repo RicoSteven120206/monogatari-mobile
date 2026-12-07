@@ -6,7 +6,7 @@ import { Icon, Text, type IconName } from '../atoms';
 export type TopBarProps = {
   title: string;
   onBack?: () => void;
-  /** ikon tombol kiri: "close" untuk sesi (flashcard, simulasi), "chevron-back" untuk halaman biasa */
+  /** "close" untuk sesi (flashcard, simulasi), "chevron-back" untuk halaman biasa */
   backIcon?: Extract<IconName, 'close' | 'chevron-back' | 'arrow-back'>;
   right?: ReactNode;
   inverse?: boolean; // untuk latar gelap (premium)
@@ -21,11 +21,8 @@ export function TopBar({ title, onBack, backIcon = 'chevron-back', right, invers
           accessibilityRole="button"
           accessibilityLabel={backIcon === 'close' ? 'Tutup' : 'Kembali'}
           hitSlop={8}
-          style={({ pressed }) => [
-            styles.back,
-            { backgroundColor: inverse ? 'rgba(255,255,255,0.12)' : colors.muted, opacity: pressed ? 0.7 : 1 },
-          ]}>
-          <Icon name={backIcon} size={20} color={inverse ? '#FFFFFF' : colors.ink} />
+          style={({ pressed }) => [styles.back, pressed && { backgroundColor: inverse ? 'rgba(255,255,255,0.12)' : colors.line }]}>
+          <Icon name={backIcon} size={backIcon === 'close' ? 24 : 22} color={inverse ? '#FFFFFF' : colors.ink2} />
         </Pressable>
       ) : null}
       <Text variant="h3" tone={inverse ? 'inverse' : 'default'} style={styles.title} numberOfLines={1} accessibilityRole="header">
@@ -37,8 +34,8 @@ export function TopBar({ title, onBack, backIcon = 'chevron-back', right, invers
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: size.touch },
-  back: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
-  title: { flex: 1 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: size.touch },
+  back: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', marginLeft: -8 },
+  title: { flex: 1, fontSize: 17 },
   right: { flexShrink: 0, alignItems: 'flex-end' },
 });

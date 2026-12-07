@@ -1,5 +1,5 @@
 import { GRADES, intervalLabel, type Grade, type GradeKey } from '@/lib/fsrs';
-import { Platform, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Text } from '../atoms';
 import { RateButton } from '../molecules';
 
@@ -12,31 +12,26 @@ export type RatingBarProps = {
 };
 
 export function RatingBar({ intervals, alreadyRepeated = false, onRate }: RatingBarProps) {
-  const web = Platform.OS === 'web';
   return (
     <View style={styles.wrap}>
-      <Text variant="small" tone="muted" align="center">Seberapa ingat?</Text>
       <View style={styles.row}>
         {GRADES.map((g, i) => {
           const sub =
-            g.key === 'again' && !alreadyRepeated ? 'ulang' : intervals ? intervalLabel(intervals[g.key]) : undefined;
+            g.key === 'again' && !alreadyRepeated ? 'ulang lagi' : intervals ? intervalLabel(intervals[g.key]) : undefined;
           return (
-            <RateButton
-              key={g.key}
-              grade={g.key}
-              label={g.label}
-              sublabel={sub}
-              shortcut={web ? String(i + 1) : undefined}
-              onPress={() => onRate(g.grade)}
-            />
+            <RateButton key={g.key} grade={g.key} label={g.label} sublabel={sub} shortcut={String(i + 1)} onPress={() => onRate(g.grade)} />
           );
         })}
       </View>
+      <Text variant="small" tone="faint" align="center" style={styles.note}>
+        Angka di bawah tombol = kapan kartu muncul lagi (dihitung FSRS).
+      </Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: { gap: 6 },
-  row: { flexDirection: 'row', gap: 6 },
+  wrap: { gap: 6, marginTop: 18 },
+  row: { flexDirection: 'row', gap: 8 },
+  note: { fontSize: 12, marginTop: 4 },
 });

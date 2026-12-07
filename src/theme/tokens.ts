@@ -1,64 +1,101 @@
+import { Platform, type ViewStyle } from 'react-native';
+
 export const colors = {
-  // dasar
-  paper: '#FBF7F0',      // latar layar
-  surface: '#FFFFFF',    // latar kartu
-  ink: '#1F1B2E',        // teks utama
-  ink2: '#5B566B',       // teks sekunder
-  line: '#E7E0D3',       // garis tepi
-  muted: '#EFE9DD',      // latar netral (bar kosong, chip)
+  // dasar (APK: --bg, --card, --ink, --mut, --mut2, --line, --line2)
+  paper: '#FBF8F3',
+  surface: '#FFFFFF',
+  ink: '#1C2136',
+  ink2: '#6B7088',
+  ink3: '#9A9EB2',
+  line: '#EFEADF',
+  line2: '#E3DDCF',
+  muted: '#F2EEE5',      // latar tag / chip netral
+  mutedIcon: '#F4F0E8',  // latar ikon langkah / tombol suara
   disabled: '#D8D1C4',
   placeholder: '#A79E8C',
-  overlay: 'rgba(31,27,46,0.35)',
+  overlay: 'rgba(20,25,45,0.42)',
 
-  // aksi utama & huruf baru di cerita
-  red: '#C8412D',
-  redSoft: '#FBE6E1',
+  // aksen (APK: --red, --red-d, --red2)
+  red: '#D23B30',
+  redTop: '#DE4438',     // bagian atas gradasi tombol
+  redDark: '#A92A21',    // "bayangan 3D" tombol
+  redSoft: '#FFF0EE',
+  redLine: '#F2B8B3',
 
-  // token cerita
-  kotoba: '#F2B926',     // kosakata
+  // navy (APK: --navy, --navy2)
+  navy: '#1C2136',
+  navy2: '#2D3558',
+
+  // token cerita (APK: --k, --g)
+  kotoba: '#FFE680',
   kotobaSoft: '#FFF3CF',
   kotobaText: '#8A6500',
-  bunpo: '#2F6FDB',      // tata bahasa
-  bunpoSoft: '#E2ECFC',
+  bunpo: '#2D5BB8',
+  bunpoSoft: '#D3E3FF',
+  blue: '#2D5BB8',
+  blueSoft: '#E6EEFC',
+  blueSoft2: '#E8F0FD',
 
   // status
-  green: '#2E8B57',
-  greenSoft: '#DFF2E7',
-  orange: '#E0812A',
-  warningSoft: '#FFF3CF',
-  warningText: '#6B5200',
+  green: '#22A061',
+  greenSoft: '#E8F7EE',
+  greenLine: '#B8E3CB',
+  orange: '#B9770E',
+  warningSoft: '#FFF6DF',
+  warningLine: '#F8E7B8',
+  warningText: '#5A4A00',
+  hotBg: '#FFF4E0',
+  hotLine: '#FFD8A8',
+  hotText: '#A4520C',
+  danger: '#B3261E',
+  dangerSoft: '#FDECEB',
 
-  // premium
-  premium: '#2A2438',
-  premiumText: '#E7E2F3',
-  premiumMuted: '#CFC9DE',
-  gold: '#F6D77A',
+  // premium (APK: kartu promo merah muda-oranye)
+  premium: '#1C2136',
+  premiumText: '#FFFFFF',
+  premiumMuted: 'rgba(255,255,255,0.7)',
+  promo: '#FFEBE2',
+  gold: '#F2B632',
 } as const;
 
-/** Warna tombol penilaian FSRS. */
+/** Warna tombol penilaian FSRS (APK: .rate.r0 – .r3). */
 export const gradeColors = {
-  again: '#B33A2A', // Lupa
-  hard: colors.orange, // Sulit
-  good: colors.green, // Bisa
-  easy: colors.bunpo, // Mudah
+  again: '#C0392B', // Lupa
+  hard: '#B9770E',  // Sulit
+  good: '#22A061',  // Bisa
+  easy: '#2D5BB8',  // Mudah
 } as const;
 
-/** Nama font dari @expo-google-fonts/plus-jakarta-sans. Teks Jepang memakai font sistem. */
+export const gradeLines = {
+  again: '#F3C0BA',
+  hard: '#F6DCAE',
+  good: '#B8E3CB',
+  easy: '#C9D9F6',
+} as const;
+
+/** Nama font dari @expo-google-fonts/plus-jakarta-sans. Teks Jepang memakai font sistem (Noto Sans JP di Android). */
 export const fonts = {
   regular: 'PlusJakartaSans_400Regular',
   medium: 'PlusJakartaSans_500Medium',
   semibold: 'PlusJakartaSans_600SemiBold',
   bold: 'PlusJakartaSans_700Bold',
   extrabold: 'PlusJakartaSans_800ExtraBold',
+  /** Jakarta tidak punya 900; angka besar memakai 800 */
+  black: 'PlusJakartaSans_800ExtraBold',
 } as const;
 
+export const jpFont = Platform.select({
+  web: '"Noto Sans JP","Noto Sans CJK JP","Hiragino Sans","Yu Gothic",sans-serif',
+  default: undefined,
+});
+
 export const fontSize = {
-  label: 11,
-  small: 12.5,
-  body: 14,
-  h3: 15,
-  h2: 18,
-  h1: 24,
+  label: 11.5,  // .ch
+  small: 13,    // small
+  body: 15,
+  h3: 16,
+  h2: 21,
+  h1: 24,       // .h
 } as const;
 
 /** Jarak dasar 4/8 px. */
@@ -69,19 +106,46 @@ export const space = {
   lg: 16,
   xl: 24,
   xxl: 32,
+  screen: 18, // padding kiri-kanan layar APK
 } as const;
 
 export const radius = {
   sm: 8,
-  md: 12,
-  lg: 14,
-  xl: 20,
+  md: 14,
+  lg: 18,   // --r (kartu)
+  xl: 24,   // kartu "hari ini"
+  btn: 16,
   pill: 999,
 } as const;
 
 /** Ukuran tetap lain. */
 export const size = {
-  touch: 44,        // area sentuh minimal
-  button: 48,
-  contentMax: 640,  // lebar maksimal isi di web/desktop
+  touch: 44,
+  button: 54,       // .btn min-height
+  contentMax: 480,  // #app max-width
 } as const;
+
+/** Bayangan (APK: --sh1, --sh2). */
+export const shadow: Record<'sh1' | 'sh2' | 'today', ViewStyle> = {
+  sh1: {
+    shadowColor: '#1C2136',
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
+  },
+  sh2: {
+    shadowColor: '#1C2136',
+    shadowOpacity: 0.09,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
+  },
+  today: {
+    shadowColor: '#1C2136',
+    shadowOpacity: 0.25,
+    shadowRadius: 22,
+    shadowOffset: { width: 0, height: 14 },
+    elevation: 8,
+  },
+};

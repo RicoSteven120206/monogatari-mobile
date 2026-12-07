@@ -8,17 +8,22 @@ export const REQUEST_RETENTION = 0.9;
 export const MASTERED_STABILITY = 21;
 const NO_LIMIT_DAYS = 36500;
 
-/** Kartu seperti disimpan di HP/server (tanggal berupa string ISO). */
+/**
+ * Kartu seperti disimpan di HP/server (tanggal berupa string ISO).
+ * last_rating: penilaian terakhir (1 Lupa, 2 Sulit, 3 Bisa, 4 Mudah).
+ * Kosong = kartu belum pernah dinilai.
+ */
 export type StoredCard = Omit<Card, 'due' | 'last_review'> & {
   due: string;
   last_review?: string;
+  last_rating?: Grade;
 };
 
 export type GradeKey = 'again' | 'hard' | 'good' | 'easy';
 
 /** Urutan dan label tombol penilaian. Warnanya diatur di theme (gradeColors). */
 export const GRADES: { grade: Grade; key: GradeKey; label: string; hint: string }[] = [
-  { grade: Rating.Again, key: 'again', label: 'Lupa', hint: 'tidak ingat → diulang lagi di sesi ini' },
+  { grade: Rating.Again, key: 'again', label: 'Lupa', hint: 'tidak ingat → muncul lagi besok' },
   { grade: Rating.Hard, key: 'hard', label: 'Sulit', hint: 'ingat, tapi susah payah' },
   { grade: Rating.Good, key: 'good', label: 'Bisa', hint: 'ingat setelah berpikir sebentar' },
   { grade: Rating.Easy, key: 'easy', label: 'Mudah', hint: 'langsung ingat' },
@@ -48,18 +53,23 @@ export function makeScheduler(opts: SchedulerOptions) {
   );
 }
 
+// Penjadwal tanpa batas ujian, hanya untuk menghitung peluang ingat (retrievability).
+const plainScheduler = fsrs(generatorParameters({ request_retention: REQUEST_RETENTION, enable_short_term: false }));
+
 // ---------- konversi simpan/muat ----------
-export function toStored(card: Card): StoredCard {
+export function toStored(card: Card, lastRating?: Grade): StoredCard {
   return {
     ...card,
     due: card.due.toISOString(),
     last_review: card.last_review ? card.last_review.toISOString() : undefined,
+    ...(lastRating ? { last_rating: lastRating } : {}),
   };
 }
 
 export function fromStored(c: StoredCard): Card {
+  const { last_rating: _ignored, ...rest } = c;
   return {
-    ...c,
+    ...rest,
     due: new Date(c.due),
     last_review: c.last_review ? new Date(c.last_review) : undefined,
   };
@@ -70,11 +80,11 @@ export function newStoredCard(now: Date = new Date()): StoredCard {
 }
 
 // ---------- operasi kartu ----------
-/** Nilai satu kartu, kembalikan kartu baru (yang lama tidak diubah). */
+/** Nilai satu kartu, kembalikan kartu baru (yang lama tidak diubah). Penilaian disimpan di last_rating. */
 export function reviewStoredCard(card: StoredCard, grade: Grade, opts: SchedulerOptions): StoredCard {
   const now = opts.now ?? new Date();
   const { card: next } = makeScheduler(opts).next(fromStored(card), now, grade);
-  return toStored(next);
+  return toStored(next, grade);
 }
 
 /** Jumlah hari sampai kartu muncul lagi untuk tiap tombol. */
@@ -89,9 +99,44 @@ export function previewIntervals(card: StoredCard, opts: SchedulerOptions): Reco
   };
 }
 
+/**
+ * Peluang ingat saat ini (0..1). Kartu baru = 0.
+ * Makin kecil, makin rawan lupa.
+ */
+export function retrievability(card: StoredCard, now: Date = new Date()): number {
+  if (card.state === State.New || !card.last_review) return 0;
+  try {
+    return plainScheduler.retrievability(fromStored(card), now) as number;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Urutan prioritas berdasarkan penilaian terakhir:
+ *   0 = Lupa, 1 = Sulit, 2 = Bisa (sedang) atau kartu yang belum pernah dinilai, 3 = Mudah (paling belakang).
+ */
+export function ratingPriority(card: StoredCard): number {
+  switch (card.last_rating) {
+    case Rating.Again:
+      return 0;
+    case Rating.Hard:
+      return 1;
+    case Rating.Easy:
+      return 3;
+    default:
+      return 2;
+  }
+}
+
 /** Ubah angka dari server (0..3) menjadi State. Nilai aneh dianggap kartu baru. */
 export function toState(n: number): State {
   return n === State.Learning || n === State.Review || n === State.Relearning ? n : State.New;
+}
+
+/** Ubah angka dari server (1..4) menjadi Grade. Nilai lain = belum pernah dinilai. */
+export function toGrade(n: unknown): Grade | undefined {
+  return n === Rating.Again || n === Rating.Hard || n === Rating.Good || n === Rating.Easy ? n : undefined;
 }
 
 export function isDue(card: StoredCard, now: Date = new Date()): boolean {
@@ -102,10 +147,10 @@ export function isMastered(card: StoredCard): boolean {
   return card.stability >= MASTERED_STABILITY;
 }
 
-/** Label interval di bawah tombol, contoh "3 hr", "2 bln", "1.5 th". */
+/** Label interval di bawah tombol, contoh "3 hari", "2 bln", "1.5 thn". */
 export function intervalLabel(days: number): string {
   if (days < 1) return 'hari ini';
-  if (days < 30) return `${days} hr`;
+  if (days < 31) return `${days} hari`;
   if (days < 365) return `${Math.round(days / 30)} bln`;
-  return `${(days / 365).toFixed(1)} th`;
+  return `${(days / 365).toFixed(1)} thn`;
 }

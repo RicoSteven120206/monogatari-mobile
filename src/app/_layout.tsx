@@ -1,4 +1,5 @@
 import { useSync } from '@/hooks/useSync';
+import { ToastProvider } from '@/hooks/useToast';
 import { AppProvider, useApp } from '@/store/AppStore';
 import { ContentProvider, useContentStore } from '@/store/ContentStore';
 import { colors } from '@/theme/index';
@@ -19,6 +20,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 
+/** Menjalankan sinkron otomatis di latar belakang (tidak menampilkan apa pun). */
 function AutoSync() {
   useSync({ auto: true });
   return null;
@@ -60,6 +62,7 @@ function RootStack() {
         <Stack.Screen name="cerita/[id]" />
         <Stack.Screen name="simulasi" options={{ gestureEnabled: false }} />
         <Stack.Screen name="premium" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="pengaturan" />
       </Stack>
     </>
   );
@@ -70,8 +73,10 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <ContentProvider>
         <AppProvider>
-          <StatusBar style="dark" />
-          <RootStack />
+          <ToastProvider>
+            <StatusBar style="dark" />
+            <RootStack />
+          </ToastProvider>
         </AppProvider>
       </ContentProvider>
     </SafeAreaProvider>

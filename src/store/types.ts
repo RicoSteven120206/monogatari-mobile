@@ -26,6 +26,8 @@ export type Attempt = AttemptResult & {
 export type DayActivity = {
   seconds: number;                 // lama belajar
   reviews: number;                 // jumlah kartu dinilai
+  fcDone?: boolean;                // flashcard hari ini sudah selesai (v3)
+  comeback?: boolean;              // sesi hari ini memakai mode kembali (maks. 30 kartu) (v3)
 };
 
 export type AuthUser = { id: string; name: string; email: string };
@@ -41,7 +43,7 @@ export type SyncInfo = {
 };
 
 export type AppState = {
-  schemaVersion: 3;
+  schemaVersion: 4;
   profile: Profile;
   cards: Record<string, StoredCard>;     // id kartu → kartu
   meetingsDone: Record<string, string>;  // id pertemuan → "YYYY-MM-DD"

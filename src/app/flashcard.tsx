@@ -1,37 +1,68 @@
-import { Button, Surface, Text } from '@/components/atoms';
-import { StatTile, TopBar } from '@/components/molecules';
+import { Button, Text } from '@/components/atoms';
 import { FlashCard, RatingBar } from '@/components/organisms';
 import { ScreenTemplate, SessionTemplate } from '@/components/templates';
 import { useContent } from '@/hooks/useContent';
 import { useStudyTimer } from '@/hooks/useStudyTimer';
 import { cardFace, speakTextFor } from '@/lib/cards';
-import { GRADES, previewIntervals, Rating, type Grade } from '@/lib/fsrs';
+import { daysUntilMaterial, FC_MAX_COMEBACK, FC_MIN, MATERIAL_HOLD_LIMIT } from '@/lib/flashQueue';
+import { previewIntervals, Rating, type Grade } from '@/lib/fsrs';
 import { speakJa } from '@/lib/speech';
 import { useApp } from '@/store/AppStore';
-import { BACKLOG_EXTRA, BACKLOG_SESSION, dueCardIds, isBacklog, meetingLock, nextMeeting, sessionQueue } from '@/store/selectors';
-import { colors, gradeColors } from '@/theme/index';
+import { dueCardIds, helpLevel, meetingLock, nextMeeting, sessionQueue } from '@/store/selectors';
+import { colors, fonts, space } from '@/theme/index';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, View } from 'react-native';
+import { Image, Platform, Pressable, StyleSheet, View } from 'react-native';
+
+const gutspose = require('../../assets/img/gutspose.webp');
+const studyWoman = require('../../assets/img/study_woman.webp');
+
+/** Tutorial pertama kali (teks dari APK). */
+const TUTORIAL: [string, string][] = [
+  ['Ini kartu flashcard', 'Bagian depan berisi huruf atau kata Jepang. Bagian belakang berisi cara baca dan artinya.'],
+  ['Coba ingat dulu sebelum dibalik', 'Usaha mengingat inilah yang membuat kata menempel di otak. Ini langkah paling penting.'],
+  ['Sekarang ketuk kartunya', 'Balik kartu untuk melihat jawabannya.'],
+  ['Pilih tombol yang paling jujur', 'Lupa: tidak ingat, muncul lagi sebentar lagi. Sulit: ingat tapi lama, muncul cukup cepat. Bisa: ingat dengan baik, muncul beberapa hari lagi. Mudah: langsung ingat, muncul lebih lama lagi. Tidak ada nilai di sini; jawaban jujur membuat jadwalmu pas.'],
+  ['Kapan kartu muncul lagi?', 'Monogatari menghitung jadwal setiap kartu dengan algoritma FSRS: tepat saat peluang kamu ingat turun ke sekitar 90%. Kartu yang kamu nilai "Lupa" muncul paling dulu di sesi berikutnya, kartu "Mudah" paling belakang.'],
+];
+
+const DEMO_FACE = { id: 'demo', front: 'いえ', romaji: 'ie', meaning: 'rumah', kind: 'kata' as const, partOfSpeech: 'kata benda' };
 
 export default function FlashcardScreen() {
   useStudyTimer();
-  const { state, reviewCard, setTutorialDone } = useApp();
+  const { state, reviewCard, setTutorialDone, startFlashcard, finishFlashcard } = useApp();
   const { content } = useContent();
 
-  // antrean & mode backlog dihitung SEKALI di awal sesi
-  const [backlog] = useState(() => isBacklog(state, content));
-  const [queue, setQueue] = useState<string[]>(() => sessionQueue(state, content));
+  // antrean, mode, dan kartu "ulang lebih awal" dihitung SEKALI di awal sesi
+  const [session] = useState(() => sessionQueue(state, content));
+  const mode = session.plan.mode;
+  const early = useMemo(() => new Set(session.plan.earlyIds), [session]);
+  const [queue, setQueue] = useState<string[]>(session.ids);
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [stats, setStats] = useState({ reviewed: 0, remembered: 0 });
   const [showTutorial, setShowTutorial] = useState(!state.tutorialDone);
+  const [tutStep, setTutStep] = useState(0);
+  const [tutFlip, setTutFlip] = useState(false);
+  const showRomaji = helpLevel(state) === 1;
   const repeated = useRef(new Set<string>());
 
   const id = queue[idx];
   const face = id ? cardFace(content, id) : null;
   const card = id ? state.cards[id] : undefined;
+  const finished = !face;
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
+
+  // catat mode kembali saat sesi dimulai (agar mode tidak berubah di tengah hari)
+  useEffect(() => {
+    if (queue.length > 0) startFlashcard(mode);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // sesi habis → flashcard hari ini selesai
+  useEffect(() => {
+    if (finished && stats.reviewed > 0) finishFlashcard();
+  }, [finished, stats.reviewed, finishFlashcard]);
 
   const intervals = useMemo(
     () => (card ? previewIntervals(card, { premium: state.profile.premium, examDate: state.profile.examDate }) : null),
@@ -75,97 +106,128 @@ export default function FlashcardScreen() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // ----- tutorial pertama kali -----
+  // ----- tutorial pertama kali (5 langkah, gaya APK) -----
   if (showTutorial) {
+    const [title, body] = TUTORIAL[tutStep];
+    const last = tutStep === TUTORIAL.length - 1;
+    const endTutorial = () => {
+      setTutorialDone();
+      setShowTutorial(false);
+    };
     return (
-      <ScreenTemplate
-        header={<TopBar title="Kenalan dengan flashcard" onBack={close} backIcon="close" />}
-        footer={<Button title="Mengerti, mulai" onPress={() => { setTutorialDone(); setShowTutorial(false); }} />}>
-        <Surface gap={10}>
-          <Text>1. Lihat kartu, coba ingat bacaan dan artinya.</Text>
-          <Text>2. Ketuk kartu untuk melihat jawaban.</Text>
-          <Text>3. Nilai dirimu dengan jujur:</Text>
-          {GRADES.map((g) => (
-            <View key={g.key} style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
-              <View style={{ width: 64, paddingVertical: 4, borderRadius: 8, backgroundColor: gradeColors[g.key], alignItems: 'center' }}>
-                <Text variant="bodyBold" color="#FFFFFF">{g.label}</Text>
-              </View>
-              <Text variant="small" tone="muted" style={{ flex: 1 }}>{g.hint}</Text>
-            </View>
-          ))}
-          <Text variant="small" tone="muted">Aplikasi menghitung kapan kartu muncul lagi, tepat sebelum kamu lupa.</Text>
-        </Surface>
-      </ScreenTemplate>
+      <SessionTemplate
+        title="Kenalan dengan flashcard"
+        hideTitle
+        onClose={endTutorial}
+        progress={(tutStep + 1) / TUTORIAL.length}
+        footer={
+          <Button
+            title={last ? 'Mulai flashcard' : 'Lanjut'}
+            disabled={tutStep === 2 && !tutFlip}
+            onPress={() => (last ? endTutorial() : setTutStep((n) => n + 1))}
+          />
+        }>
+        <Text variant="h1">{title}</Text>
+        <Text tone="muted">{body}</Text>
+        <FlashCard face={DEMO_FACE} flipped={tutStep >= 3 || tutFlip} onFlip={() => tutStep === 2 && setTutFlip(true)} showRomaji />
+        {tutStep === 3 ? <RatingBar intervals={null} alreadyRepeated onRate={() => {}} /> : null}
+      </SessionTemplate>
     );
   }
 
   // ----- sesi selesai -----
-  if (!face) {
+  if (finished) {
     const remaining = dueCardIds(state, content).length;
     const next = nextMeeting(state, content);
-    const unlocked = next && !meetingLock(state, content, next).locked;
-    const pct = stats.reviewed ? Math.round((stats.remembered / stats.reviewed) * 100) : 0;
+    const unlocked = !!next && !meetingLock(state, content, next).locked;
+    const comebackLeft = mode === 'comeback' && remaining > 0;
+    const hold = mode === 'comeback' && remaining > MATERIAL_HOLD_LIMIT;
+
+    let title = 'Flashcard selesai!';
+    let sub = `${stats.reviewed} kartu diulang.${unlocked ? ' Materi baru hari ini sudah terbuka.' : ''}`;
+    let pic = gutspose;
+    if (stats.reviewed === 0) {
+      title = mode === 'comeback' ? 'Cicilan hari ini sudah beres' : 'Tidak ada kartu';
+      sub = mode === 'comeback'
+        ? `Batas ${FC_MAX_COMEBACK} kartu hari ini sudah tercapai. Lanjut besok ya.`
+        : 'Belum ada kartu yang jatuh tempo.';
+    } else if (comebackLeft) {
+      title = `${stats.reviewed} kartu diulang 👏`;
+      sub = `Target hari ini tercapai, streak tetap jalan. Sisa ${remaining} kartu tertunda dicicil besok, maksimal ${FC_MAX_COMEBACK} kartu per hari.`;
+      pic = studyWoman;
+    }
+
     return (
-      <ScreenTemplate header={<TopBar title="Flashcard" onBack={close} backIcon="close" />}>
-        <View style={{ alignItems: 'center', gap: 10, marginTop: 16 }}>
-          <Text style={{ fontSize: 22, letterSpacing: 6 }} color={colors.red}>✦ • ✧ • ✦</Text>
-          <View style={{ width: 76, height: 76, borderRadius: 14, backgroundColor: colors.red, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '-4deg' }] }}>
-            <Text color="#FFFFFF" style={{ fontSize: 34, lineHeight: 40 }}>✓</Text>
-          </View>
-          <Text variant="h1">{stats.reviewed === 0 ? 'Tidak ada kartu' : 'Flashcard selesai!'}</Text>
-          {stats.reviewed === 0 ? <Text tone="muted">Belum ada kartu yang jatuh tempo.</Text> : null}
+      <ScreenTemplate
+        footer={
+          <>
+            {next && unlocked ? <Button title="Lanjut ke materi" onPress={() => router.replace(`/materi/${next.id}`)} /> : null}
+            <Button title="Kembali ke beranda" kind={next && unlocked ? 'secondary' : 'primary'} onPress={() => router.replace('/')} />
+          </>
+        }>
+        <View style={styles.hero}>
+          <Image source={pic} style={styles.winPic} resizeMode="contain" accessibilityIgnoresInvertColors />
+          <Text variant="h1" align="center">{title}</Text>
+          <Text tone="muted" align="center">{sub}</Text>
         </View>
-        {stats.reviewed > 0 ? (
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <StatTile value={stats.reviewed} label="kartu" />
-            <StatTile value={`${pct}%`} label="ingat" tone="green" />
+        {hold ? (
+          <View style={styles.tip}>
+            <Text variant="small">
+              Materi baru dibuka lagi setelah sisa kartu tertunda tinggal {MATERIAL_HOLD_LIMIT} atau kurang. Perkiraan:{' '}
+              {daysUntilMaterial(remaining)} hari lagi.
+            </Text>
           </View>
         ) : null}
-        {backlog && remaining > 0 ? (
-          <Surface>
-            <Text variant="h3">Bagus! Sisa {remaining} kartu.</Text>
-            <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
-              <Button title="Cukup hari ini" kind="secondary" style={{ flex: 1 }} onPress={close} />
-              <Button
-                title={`Lanjut ${BACKLOG_EXTRA} lagi`}
-                style={{ flex: 1 }}
-                onPress={() => {
-                  setQueue(dueCardIds(state, content).slice(0, BACKLOG_EXTRA));
-                  setIdx(0);
-                  repeated.current.clear();
-                }}
-              />
-            </View>
-          </Surface>
-        ) : null}
-        {next && unlocked ? (
-          <Surface tone="success">
-            <Text variant="h3" tone="green">🔓 {next.code} · {next.title} terbuka</Text>
-            <Button title="Lanjut ke materi" onPress={() => router.replace(`/materi/${next.id}`)} style={{ marginTop: 6 }} />
-          </Surface>
-        ) : null}
-        <Button title="Kembali ke Beranda" kind="secondary" onPress={() => router.replace('/')} />
       </ScreenTemplate>
     );
   }
 
   // ----- kartu -----
+  const isEarly = early.has(id);
+  const subheader =
+    mode === 'comeback' ? (
+      <View style={styles.pill2}>
+        <Text variant="small" tone="blue" style={styles.pill2Text}>🌱 Mode kembali pelan-pelan · maks. {FC_MAX_COMEBACK} kartu hari ini</Text>
+      </View>
+    ) : isEarly ? (
+      <View style={styles.pill2}>
+        <Text variant="small" tone="blue" style={styles.pill2Text}>⏩ Ulang lebih awal · menggenapi minimal {FC_MIN} kartu</Text>
+      </View>
+    ) : undefined;
+
   return (
     <SessionTemplate
       title="Flashcard"
+      hideTitle
       onClose={close}
-      scroll={false}
       progress={idx / queue.length}
-      right={<Text variant="small" tone="muted">{Math.min(idx + 1, queue.length)} / {queue.length}</Text>}
-      subheader={backlog ? <Text variant="small" tone="muted">Mode cicil: {BACKLOG_SESSION} kartu paling mendesak dulu.</Text> : undefined}
-      footer={
-        flipped ? (
-          <RatingBar intervals={intervals} alreadyRepeated={repeated.current.has(id)} onRate={rate} />
-        ) : (
-          <Button title="Lihat jawaban" kind="dark" onPress={flip} />
-        )
-      }>
-      <FlashCard face={face} flipped={flipped} onFlip={flip} onSpeak={() => speakJa(speakTextFor(face))} />
+      right={
+        <View style={styles.right}>
+          <View style={styles.badge}>
+            <Text variant="small" color="#FFFFFF" style={styles.badgeText}>{Math.min(idx + 1, queue.length)}/{queue.length}</Text>
+          </View>
+          <Pressable onPress={() => { setTutStep(0); setTutFlip(false); setShowTutorial(true); }} accessibilityRole="button" accessibilityLabel="Cara pakai flashcard" hitSlop={8} style={styles.help}>
+            <Text variant="bodyBold" tone="blue">?</Text>
+          </Pressable>
+        </View>
+      }
+      subheader={subheader}>
+      <Text variant="bodyBold" style={styles.lbl2}>{flipped ? 'Seberapa ingat tadi?' : 'Ingat-ingat dulu, lalu balik kartunya'}</Text>
+      <FlashCard face={face} flipped={flipped} onFlip={flip} onSpeak={() => speakJa(speakTextFor(face))} showRomaji={showRomaji} />
+      {flipped ? <RatingBar intervals={intervals} alreadyRepeated={repeated.current.has(id)} onRate={rate} /> : null}
     </SessionTemplate>
   );
 }
+
+const styles = StyleSheet.create({
+  hero: { alignItems: 'center', gap: 10, paddingTop: 36, paddingBottom: 18 },
+  winPic: { width: 200, height: 200, maxWidth: '62%' },
+  tip: { backgroundColor: colors.warningSoft, borderWidth: 1, borderColor: colors.warningLine, borderRadius: 14, padding: 13 },
+  pill2: { backgroundColor: colors.blueSoft2, borderRadius: 14, paddingVertical: 10, paddingHorizontal: 14 },
+  pill2Text: { fontFamily: fonts.semibold },
+  right: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  badge: { backgroundColor: colors.navy, borderRadius: 99, paddingHorizontal: 10, paddingVertical: 5 },
+  badgeText: { fontFamily: fonts.extrabold, fontSize: 11.5, lineHeight: 15 },
+  help: { width: 32, height: 40, alignItems: 'center', justifyContent: 'center' },
+  lbl2: { marginTop: space.xs, marginBottom: 2 },
+});

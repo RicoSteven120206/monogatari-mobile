@@ -12,9 +12,11 @@ import { meetingLock } from '@/store/selectors';
 import { colors, radius } from '@/theme/index';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Image, Pressable, View } from 'react-native';
 
 type Phase = 'materi' | 'latihan' | 'selesai';
+
+const gutspose = require('../../../assets/img/gutspose.webp');
 
 export default function MateriScreen() {
   useStudyTimer();
@@ -58,15 +60,25 @@ export default function MateriScreen() {
   if (phase === 'materi') {
     const kana = meeting.kanaIds.map((k) => content.kana[k]).filter(Boolean);
     const k = kana[focus];
+    const lastKana = focus >= kana.length - 1;
+    const script = k ? (k.script === 'kanji' ? 'kanji' : k.script) : '';
     return (
-      <ScreenTemplate
-        header={<TopBar title={`${meeting.code} · ${meeting.title}`} onBack={close} right={<Text variant="small" tone="muted">Materi</Text>} />}
-        footer={<Button title="Lanjut ke latihan" onPress={() => setPhase('latihan')} />}>
+      <SessionTemplate
+        title={`Baca materi · ${script} · ${script === 'kanji' ? 'kanji' : 'huruf'} ${focus + 1} dari ${kana.length}`}
+        onClose={close}
+        progress={kana.length ? (focus + 1) / kana.length : 1}
+        footer={
+          lastKana || kana.length === 0 ? (
+            <Button title="Lanjut ke latihan" onPress={() => setPhase('latihan')} />
+          ) : (
+            <Button title="Lanjut" onPress={() => { setFocus(focus + 1); speakJa(kana[focus + 1].char); }} />
+          )
+        }>
         {k ? (
           <Pressable onPress={() => speakJa(k.char)} accessibilityRole="button" accessibilityLabel={`${k.char}, ${k.romaji}. Ketuk untuk dengar`}>
-            <Surface style={{ alignItems: 'center', paddingVertical: 22 }}>
+            <Surface style={{ alignItems: 'center', paddingVertical: 26, borderRadius: 26 }}>
               <JpText size={96}>{k.char}</JpText>
-              <Text variant="h2">{k.romaji}</Text>
+              <Text variant="h2" tone="red">{k.romaji}</Text>
               {k.meaning ? <Text>{k.meaning}</Text> : null}
               <Text variant="small" tone="muted">🔊 ketuk untuk dengar</Text>
             </Surface>
@@ -115,7 +127,7 @@ export default function MateriScreen() {
             })}
           </Surface>
         ) : null}
-      </ScreenTemplate>
+      </SessionTemplate>
     );
   }
 
@@ -138,7 +150,11 @@ export default function MateriScreen() {
         title={meeting.kind === 'tes' ? meeting.title : 'Latihan'}
         onClose={close}
         progress={qi / questions.length}
-        right={<Text variant="small" tone="muted">{qi + 1}/{questions.length}</Text>}
+        right={
+          <View style={{ backgroundColor: colors.navy, borderRadius: 99, paddingHorizontal: 10, paddingVertical: 5 }}>
+            <Text variant="small" color="#FFFFFF" style={{ fontSize: 11.5, lineHeight: 15, fontWeight: '800' }}>{qi + 1}/{questions.length}</Text>
+          </View>
+        }
         footer={answered ? <Button title={last ? 'Selesai' : 'Lanjut'} onPress={next} /> : undefined}>
         <QuestionCard
           prompt={q.prompt}
@@ -163,8 +179,9 @@ export default function MateriScreen() {
   const story = content.stories.find((s) => s.unlockAfterMeetingId === meeting.id);
   const firstFlashcard = !state.tutorialDone && newCards > 0;
   return (
-    <ScreenTemplate header={<TopBar title={`${meeting.code} · ${meeting.title}`} onBack={() => router.replace('/')} backIcon="close" />}>
-      <View style={{ alignItems: 'center', gap: 6, marginTop: 16 }}>
+    <ScreenTemplate>
+      <View style={{ alignItems: 'center', gap: 8, paddingTop: 28 }}>
+        <Image source={gutspose} style={{ width: 180, height: 180 }} resizeMode="contain" accessibilityIgnoresInvertColors />
         <Text variant="h1" align="center">{meeting.kind === 'tes' ? 'Mini tes selesai' : 'Pertemuan selesai!'}</Text>
       </View>
       <View style={{ flexDirection: 'row', gap: 10 }}>

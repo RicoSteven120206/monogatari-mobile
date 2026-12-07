@@ -2,7 +2,7 @@ import type { AppState } from './types';
 
 export function initialState(): AppState {
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     profile: {
       onboarded: false,
       name: '',
@@ -26,13 +26,12 @@ export function initialState(): AppState {
   };
 }
 
-/** Gabungkan data tersimpan dengan nilai awal, supaya field baru tidak undefined. */
 export function normalize(saved: Partial<AppState>): AppState {
   const base = initialState();
   return {
     ...base,
     ...saved,
-    schemaVersion: 3,
+    schemaVersion: 4,
     profile: { ...base.profile, ...saved.profile },
     sync: { ...base.sync, ...saved.sync },
     auth: saved.auth ?? base.auth,

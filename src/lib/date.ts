@@ -2,6 +2,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 const HARI = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+const HARI_PANJANG = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const BULAN_PANJANG = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 
 /** Kunci tanggal lokal "YYYY-MM-DD", contoh "2026-12-05". */
 export function dayKey(d: Date = new Date()): string {
@@ -49,6 +51,11 @@ export function formatTanggal(key: string): string {
 /** Date → "14 Mar 2027" */
 export function formatDate(d: Date): string {
   return formatTanggal(dayKey(d));
+}
+
+/** Date → "Senin, 7 Desember" (judul kecil di Beranda) */
+export function tanggalPanjang(d: Date = new Date()): string {
+  return `${HARI_PANJANG[d.getDay()]}, ${d.getDate()} ${BULAN_PANJANG[d.getMonth()]}`;
 }
 
 /** Nama hari singkat, contoh "Sen". */

@@ -1,10 +1,11 @@
-import { toState, type StoredCard } from '@/lib/fsrs';
+import { toGrade, toState, type StoredCard } from '@/lib/fsrs';
 import type { OutboxEvent, SyncedProgress } from '@/types/progress';
 import type { CardDto, ProgressResponse, SyncEventDto } from '../api/types';
 
 // ---------- kartu ----------
 // Catatan ts-fsrs v6: field `elapsed_days` sudah dihapus dari Card,
 // dan `state` bertipe enum State (0 New, 1 Learning, 2 Review, 3 Relearning).
+// v3: `last_rating` ikut dikirim agar urutan prioritas sama di HP mana pun.
 export function cardToDto(cardId: string, c: StoredCard): CardDto {
   return {
     card_id: cardId,
@@ -17,6 +18,7 @@ export function cardToDto(cardId: string, c: StoredCard): CardDto {
     reps: c.reps,
     lapses: c.lapses,
     last_review: c.last_review ?? null,
+    last_rating: c.last_rating ?? null,
   };
 }
 
@@ -31,6 +33,7 @@ export function cardFromDto(d: CardDto): StoredCard {
     reps: d.reps,
     lapses: d.lapses,
     last_review: d.last_review ?? undefined,
+    last_rating: toGrade(d.last_rating),
   };
 }
 
@@ -81,6 +84,11 @@ function mergeDone(a: Record<string, string>, b: Record<string, string>): Record
   return out;
 }
 
+/**
+ * Gabungkan progres di HP dengan progres dari server (dipakai saat login).
+ * Tidak ada progres yang hilang: kartu memakai versi terbaru,
+ * pertemuan/cerita yang selesai di salah satu tempat dianggap selesai.
+ */
 export function mergeProgress(local: SyncedProgress, remote: SyncedProgress): SyncedProgress {
   const cards: Record<string, StoredCard> = { ...local.cards };
   for (const [id, rc] of Object.entries(remote.cards)) {

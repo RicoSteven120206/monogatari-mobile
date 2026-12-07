@@ -41,7 +41,7 @@ export default function SimulasiScreen() {
   const answersRef = useRef(answers);
   answersRef.current = answers;
 
-  const close = () => (router.canGoBack() ? router.back() : router.replace('/ujian'));
+  const close = () => (router.canGoBack() ? router.back() : router.replace('/tes'));
 
   const submit = useCallback(() => {
     if (!set || submitted.current) return;
@@ -88,8 +88,8 @@ export default function SimulasiScreen() {
   if (result) {
     return (
       <ScreenTemplate
-        header={<TopBar title={`Hasil · ${set.title}`} onBack={() => router.replace('/ujian')} backIcon="close" />}
-        footer={<Button title="Selesai" kind="secondary" onPress={() => router.replace('/ujian')} />}>
+        header={<TopBar title={`Hasil · ${set.title}`} onBack={() => router.replace('/tes')} backIcon="close" />}
+        footer={<Button title="Selesai" kind="secondary" onPress={() => router.replace('/tes')} />}>
         <ExamResult result={result} questions={set.questions} premium={state.profile.premium} onUpgrade={() => router.push('/premium')} />
       </ScreenTemplate>
     );

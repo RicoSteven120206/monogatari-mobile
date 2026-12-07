@@ -119,16 +119,16 @@ export type ContentBundleDto = {
 // ---------- Sinkronisasi progres ----------
 export type CardDto = {
   card_id: string;                 // "kana:<id>" atau "word:<id>"
-  state: number;
+  state: number;                   // 0 New, 1 Learning, 2 Review, 3 Relearning
   due: string;
   stability: number;
   difficulty: number;
-//   elapsed_days: number;
   scheduled_days: number;
   learning_steps: number;
   reps: number;
   lapses: number;
   last_review: string | null;
+  last_rating?: number | null;     // 1 Lupa, 2 Sulit, 3 Bisa, 4 Mudah (v3)
 };
 
 export type SyncEventType = 'review' | 'meeting' | 'story' | 'attempt' | 'profile' | 'activity';

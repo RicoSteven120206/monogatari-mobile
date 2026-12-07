@@ -2,6 +2,7 @@ import { ENV } from '@/config/env';
 import { cardIdsForMeeting } from '@/lib/cards';
 import { dayKey } from '@/lib/date';
 import type { AttemptResult } from '@/lib/exam';
+import type { FlashMode } from '@/lib/flashQueue';
 import { newStoredCard, reviewStoredCard, type Grade } from '@/lib/fsrs';
 import { uuid } from '@/lib/id';
 import type { MeResponse, ProfileDto } from '@/services/api/types';
@@ -11,14 +12,14 @@ import { createEvent, removeAccepted } from '@/services/sync/syncService';
 import type { OutboxEvent, OutboxEventType, SyncedProgress } from '@/types/progress';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-    createContext,
-    useCallback,
-    useContext,
-    useEffect,
-    useMemo,
-    useRef,
-    useState,
-    type ReactNode,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
 } from 'react';
 import { AppState as RNAppState } from 'react-native';
 import { useContentStore } from './ContentStore';
@@ -58,6 +59,8 @@ type Actions = {
   updateProfile: (p: Partial<Profile>) => void;
   completeMeeting: (meetingId: string) => void;
   reviewCard: (cardId: string, grade: Grade) => void;
+  startFlashcard: (mode: FlashMode) => void;
+  finishFlashcard: () => void;
   addStudyTime: (seconds: number) => void;
   completeStory: (storyId: string) => void;
   saveAttempt: (result: AttemptResult) => Attempt;
@@ -151,7 +154,40 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ...s,
         cards: { ...s.cards, [cardId]: next },
         activity: { ...s.activity, [k]: { ...day, reviews: day.reviews + 1 } },
+        // next.last_rating = grade → dipakai urutan prioritas (Lupa → Sulit → Bisa → Mudah)
         outbox: withEvent(s, 'review', { card_id: cardId, grade, card: next }),
+      };
+    });
+  }, []);
+
+  // Mode kembali dicatat saat sesi dimulai, supaya mode tidak berubah di tengah hari.
+  const startFlashcard = useCallback((mode: FlashMode) => {
+    if (mode !== 'comeback') return;
+    setState((s) => {
+      const k = dayKey();
+      const day = s.activity[k] ?? { seconds: 0, reviews: 0 };
+      if (day.comeback) return s;
+      return { ...s, activity: { ...s.activity, [k]: { ...day, comeback: true } } };
+    });
+  }, []);
+
+  // Flashcard hari ini selesai → materi baru boleh dibuka (kecuali ditahan mode kembali).
+  const finishFlashcard = useCallback(() => {
+    setState((s) => {
+      const k = dayKey();
+      const day = s.activity[k] ?? { seconds: 0, reviews: 0 };
+      if (day.fcDone) return s;
+      const next = { ...day, fcDone: true };
+      return {
+        ...s,
+        activity: { ...s.activity, [k]: next },
+        outbox: withEvent(s, 'activity', {
+          day: k,
+          seconds: next.seconds,
+          reviews: next.reviews,
+          fc_done: true,
+          comeback: !!next.comeback,
+        }),
       };
     });
   }, []);
@@ -167,7 +203,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return {
         ...s,
         activity: { ...s.activity, [k]: next },
-        outbox: withEvent(s, 'activity', { day: k, seconds: next.seconds, reviews: next.reviews }),
+        outbox: withEvent(s, 'activity', {
+          day: k,
+          seconds: next.seconds,
+          reviews: next.reviews,
+          fc_done: !!next.fcDone,
+          comeback: !!next.comeback,
+        }),
       };
     });
   }, []);
@@ -277,6 +319,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       updateProfile,
       completeMeeting,
       reviewCard,
+      startFlashcard,
+      finishFlashcard,
       addStudyTime,
       completeStory,
       saveAttempt,
@@ -293,6 +337,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       updateProfile,
       completeMeeting,
       reviewCard,
+      startFlashcard,
+      finishFlashcard,
       addStudyTime,
       completeStory,
       saveAttempt,
