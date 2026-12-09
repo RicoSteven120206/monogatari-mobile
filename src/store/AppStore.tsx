@@ -1,5 +1,5 @@
 import { ENV } from '@/config/env';
-import { cardIdsForMeeting } from '@/lib/cards';
+import { cardIdsForMeeting, missingCardIds } from '@/lib/cards';
 import { dayKey } from '@/lib/date';
 import type { AttemptResult } from '@/lib/exam';
 import type { FlashMode } from '@/lib/flashQueue';
@@ -9,6 +9,7 @@ import type { MeResponse, ProfileDto } from '@/services/api/types';
 import { onSessionExpired, restoreSession } from '@/services/auth/authService';
 import { mergeProgress } from '@/services/sync/progressMapper';
 import { createEvent, removeAccepted } from '@/services/sync/syncService';
+import type { AppContent } from '@/types/content';
 import type { OutboxEvent, OutboxEventType, SyncedProgress } from '@/types/progress';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
@@ -46,6 +47,21 @@ function profileFromDto(d: ProfileDto): Partial<Profile> {
     helpMode: d.help_mode,
     startedAt: d.started_at,
   };
+}
+
+// ---------- kartu yang hilang ----------
+/**
+ * Membuat kartu baru untuk setiap kata/huruf dari pertemuan yang sudah selesai tetapi belum
+ * punya kartu (lihat missingCardIds). Tidak menambah event outbox: kartu baru belum punya
+ * riwayat, dan server baru perlu tahu setelah kartu itu diulang.
+ * Mengembalikan state yang sama jika tidak ada yang kurang (tidak memicu render ulang).
+ */
+function withMissingCards(s: AppState, content: AppContent): AppState {
+  const missing = missingCardIds(content, s.cards, s.meetingsDone);
+  if (missing.length === 0) return s;
+  const cards = { ...s.cards };
+  for (const id of missing) cards[id] = newStoredCard();
+  return { ...s, cards };
 }
 
 // ---------- event helper ----------
@@ -275,7 +291,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const mergeRemoteProgress = useCallback((remote: SyncedProgress) => {
     setState((s) => {
       const merged = mergeProgress({ cards: s.cards, meetingsDone: s.meetingsDone, storiesDone: s.storiesDone }, remote);
-      return { ...s, ...merged };
+      // pertemuan selesai dari server → buat kartu yang belum pernah diulang
+      return withMissingCards({ ...s, ...merged }, contentRef.current);
     });
   }, []);
 
@@ -294,6 +311,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setState(initialState());
     await AsyncStorage.removeItem(ENV.storageKey).catch(() => {});
   }, []);
+
+  // ----- lengkapi kartu saat data selesai dimuat / konten diperbarui admin -----
+  useEffect(() => {
+    if (!hydrated) return;
+    setState((s) => withMissingCards(s, content));
+  }, [hydrated, content]);
 
   // ----- pulihkan sesi saat aplikasi dibuka -----
   useEffect(() => {

@@ -52,7 +52,7 @@ export default function CeritaScreen() {
     return (
       <ScreenTemplate
         header={<TopBar title={`${story.title} · Part ${story.part}`} onBack={close} backIcon="close" />}
-        footer={<Button title="Selesai" onPress={() => { completeStory(story.id); router.replace('/'); }} />}>
+        footer={<Button title="Selesai" onPress={() => { completeStory(story.id); router.dismissTo('/'); }} />}>
         <Text variant="h1" align="center" style={{ marginTop: 12 }}>Part {story.part} selesai</Text>
         <Text variant="small" tone="muted" align="center">Kata dari cerita ini:</Text>
         {wordIds.map((w) => {

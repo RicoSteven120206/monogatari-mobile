@@ -195,7 +195,7 @@ export default function MateriScreen() {
       ) : null}
       {firstFlashcard ? <Button title="Kenalan dengan flashcard" onPress={() => router.replace('/flashcard')} /> : null}
       {story ? <Button title={`Baca cerita: ${story.title}`} kind="dark" icon="book" onPress={() => router.replace(`/cerita/${story.id}`)} /> : null}
-      <Button title="Kembali ke Beranda" kind="secondary" onPress={() => router.replace('/')} />
+      <Button title="Kembali ke Beranda" kind="secondary" onPress={() => router.dismissTo('/')} />
     </ScreenTemplate>
   );
 }

@@ -88,8 +88,8 @@ export default function SimulasiScreen() {
   if (result) {
     return (
       <ScreenTemplate
-        header={<TopBar title={`Hasil · ${set.title}`} onBack={() => router.replace('/tes')} backIcon="close" />}
-        footer={<Button title="Selesai" kind="secondary" onPress={() => router.replace('/tes')} />}>
+        header={<TopBar title={`Hasil · ${set.title}`} onBack={() => router.dismissTo('/tes')} backIcon="close" />}
+        footer={<Button title="Selesai" kind="secondary" onPress={() => router.dismissTo('/tes')} />}>
         <ExamResult result={result} questions={set.questions} premium={state.profile.premium} onUpgrade={() => router.push('/premium')} />
       </ScreenTemplate>
     );

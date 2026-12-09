@@ -1,0 +1,35 @@
+{
+  "cli": {
+    "version": ">= 12.0.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "preview": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_OFFLINE_ONLY": "true",
+        "EXPO_PUBLIC_API_URL": ""
+      }
+    },
+    "preview-online": {
+      "extends": "preview",
+      "env": {
+        "EXPO_PUBLIC_OFFLINE_ONLY": "false",
+        "EXPO_PUBLIC_API_URL": "https://GANTI-DENGAN-DOMAIN-BACKEND/api"
+      }
+    },
+    "production": {
+      "autoIncrement": true,
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_OFFLINE_ONLY": "false",
+        "EXPO_PUBLIC_API_URL": "https://GANTI-DENGAN-DOMAIN-BACKEND/api"
+      }
+    }
+  }
+}

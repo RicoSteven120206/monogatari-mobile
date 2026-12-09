@@ -2,8 +2,8 @@ import type { AppContent, Meeting } from '@/types/content';
 
 export type CardFace = {
   id: string;
-  front: string;       
-  reading?: string;    
+  front: string;       // yang tampil di depan kartu
+  reading?: string;    // bacaan kana (untuk kata berkanji)
   romaji: string;
   meaning?: string;
   kind: 'huruf' | 'kanji' | 'kata';
@@ -31,6 +31,28 @@ export function cardIdsForMeeting(content: AppContent, meetingId: string): strin
   const m = findMeeting(content, meetingId);
   if (!m) return [];
   return [...m.kanaIds.map(kanaCardId), ...m.wordIds.map(wordCardId)];
+}
+
+/**
+ * Id kartu yang SEHARUSNYA sudah ada (karena pertemuannya sudah selesai) tetapi belum ada di HP.
+ * Terjadi pada dua keadaan:
+ * 1. Login di HP baru: server hanya menyimpan kartu yang pernah diulang, jadi kartu yang
+ *    belum pernah diulang tidak ikut terunduh.
+ * 2. Admin menambah kata/huruf ke pertemuan yang sudah diselesaikan pengguna.
+ * Kartu yang isinya tidak ada di konten (sudah dihapus admin) tidak dibuat.
+ */
+export function missingCardIds(
+  content: AppContent,
+  cards: Record<string, unknown>,
+  meetingsDone: Record<string, unknown>,
+): string[] {
+  const out: string[] = [];
+  for (const meetingId of Object.keys(meetingsDone)) {
+    for (const id of cardIdsForMeeting(content, meetingId)) {
+      if (!cards[id] && !out.includes(id) && cardFace(content, id)) out.push(id);
+    }
+  }
+  return out;
 }
 
 /** Isi tampilan kartu. null jika kontennya sudah dihapus admin. */
@@ -63,6 +85,7 @@ export function cardFace(content: AppContent, id: string): CardFace | null {
   };
 }
 
+/** Teks yang dibacakan TTS untuk sebuah kartu (kana lebih akurat dibaca daripada kanji). */
 export function speakTextFor(face: CardFace): string {
   return face.reading ?? face.front;
 }

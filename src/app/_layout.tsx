@@ -1,3 +1,4 @@
+import { AnimatedSplash, SPLASH_BG } from '@/components/organisms';
 import { useSync } from '@/hooks/useSync';
 import { ToastProvider } from '@/hooks/useToast';
 import { AppProvider, useApp } from '@/store/AppStore';
@@ -14,11 +15,13 @@ import {
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { useCallback, useState } from 'react';
+import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+// Splash native tetap tampil sampai AnimatedSplash memanggil hideAsync.
 void SplashScreen.preventAutoHideAsync().catch(() => {});
+SplashScreen.setOptions({ duration: 0, fade: false });
 
 /** Menjalankan sinkron otomatis di latar belakang (tidak menampilkan apa pun). */
 function AutoSync() {
@@ -36,35 +39,34 @@ function RootStack() {
     PlusJakartaSans_700Bold,
     PlusJakartaSans_800ExtraBold,
   });
-  const ready = hydrated && contentReady && (fontsLoaded || !!fontError);
+  const fontsReady = fontsLoaded || !!fontError;
+  const appReady = hydrated && contentReady && fontsReady;
+  const [splashDone, setSplashDone] = useState(false);
+  const onSplashDone = useCallback(() => setSplashDone(true), []);
 
-  useEffect(() => {
-    if (ready) void SplashScreen.hideAsync().catch(() => {});
-  }, [ready]);
-
-  if (!ready) {
-    return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.paper }}>
-        <ActivityIndicator color={colors.red} />
-      </View>
-    );
-  }
+  // Font belum siap: jangan gambar apa pun, splash native masih terlihat.
+  if (!fontsReady) return null;
 
   return (
-    <>
-      <AutoSync />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.paper }, animation: 'slide_from_right' }}>
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
-        <Stack.Screen name="masuk" options={{ presentation: 'modal' }} />
-        <Stack.Screen name="flashcard" options={{ gestureEnabled: false }} />
-        <Stack.Screen name="materi/[id]" />
-        <Stack.Screen name="cerita/[id]" />
-        <Stack.Screen name="simulasi" options={{ gestureEnabled: false }} />
-        <Stack.Screen name="premium" options={{ presentation: 'modal' }} />
-        <Stack.Screen name="pengaturan" />
-      </Stack>
-    </>
+    <View style={{ flex: 1, backgroundColor: SPLASH_BG }}>
+      {appReady && (
+        <>
+          <AutoSync />
+          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.paper }, animation: 'slide_from_right' }}>
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
+            <Stack.Screen name="masuk" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="flashcard" options={{ gestureEnabled: false }} />
+            <Stack.Screen name="materi/[id]" />
+            <Stack.Screen name="cerita/[id]" />
+            <Stack.Screen name="simulasi" options={{ gestureEnabled: false }} />
+            <Stack.Screen name="premium" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="pengaturan" />
+          </Stack>
+        </>
+      )}
+      {!splashDone && <AnimatedSplash ready={appReady} onDone={onSplashDone} />}
+    </View>
   );
 }
 

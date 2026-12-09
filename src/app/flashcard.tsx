@@ -162,7 +162,7 @@ export default function FlashcardScreen() {
         footer={
           <>
             {next && unlocked ? <Button title="Lanjut ke materi" onPress={() => router.replace(`/materi/${next.id}`)} /> : null}
-            <Button title="Kembali ke beranda" kind={next && unlocked ? 'secondary' : 'primary'} onPress={() => router.replace('/')} />
+            <Button title="Kembali ke beranda" kind={next && unlocked ? 'secondary' : 'primary'} onPress={() => router.dismissTo('/')} />
           </>
         }>
         <View style={styles.hero}>
