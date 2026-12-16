@@ -1,3 +1,4 @@
+import { ENV } from '@/config/env';
 import { cardFace, cardIdsForMeeting } from '@/lib/cards';
 import { addDays, dayKey, daysBetween, lastDays, parseDayKey } from '@/lib/date';
 import {
@@ -96,6 +97,7 @@ export function meetingLock(s: AppState, content: AppContent, m: Meeting, now: D
   const idx = content.meetings.findIndex((x) => x.id === m.id);
   const prev = idx > 0 ? content.meetings[idx - 1] : undefined;
   if (prev && !s.meetingsDone[prev.id]) return { locked: true, reason: 'Selesaikan pertemuan sebelumnya' };
+  if (ENV.skipWait) return { locked: false }; // versi demo: tidak perlu menunggu besok
   const fc = flashStatus(s, content, now);
   if (fc.kind === 'todo') return { locked: true, reason: 'Selesaikan flashcard dulu: ulang yang lama, baru belajar yang baru' };
   if (fc.kind === 'done' && fc.hold) {
@@ -201,6 +203,7 @@ export function nextStep(s: AppState, content: AppContent, now: Date = new Date(
 
 /** Sisa slot pertemuan baru hari ini (APK: "2 SLOT MATERI TERSISA"). */
 export function materialSlotsLeft(s: AppState, now: Date = new Date()): number {
+  if (ENV.skipWait) return MAX_NEW_PER_DAY; // versi demo: slot tidak pernah habis
   return Math.max(0, MAX_NEW_PER_DAY - meetingsDoneToday(s, now));
 }
 

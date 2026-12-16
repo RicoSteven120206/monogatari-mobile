@@ -1,9 +1,10 @@
 import { AnimatedSplash, SPLASH_BG } from '@/components/organisms';
+import { ENV } from '@/config/env';
 import { useSync } from '@/hooks/useSync';
 import { ToastProvider } from '@/hooks/useToast';
 import { AppProvider, useApp } from '@/store/AppStore';
 import { ContentProvider, useContentStore } from '@/store/ContentStore';
-import { colors } from '@/theme/index';
+import { colors, fonts } from '@/theme/index';
 import {
   PlusJakartaSans_400Regular,
   PlusJakartaSans_500Medium,
@@ -16,8 +17,8 @@ import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useState } from 'react';
-import { View } from 'react-native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { StyleSheet, Text, View } from 'react-native';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 // Splash native tetap tampil sampai AnimatedSplash memanggil hideAsync.
 void SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -27,6 +28,16 @@ SplashScreen.setOptions({ duration: 0, fade: false });
 function AutoSync() {
   useSync({ auto: true });
   return null;
+}
+
+/** Pita "DEMO" (hanya versi demo). Tidak bisa diketuk, jadi tidak menghalangi tombol di bawahnya. */
+function DemoRibbon() {
+  const insets = useSafeAreaInsets();
+  return (
+    <View pointerEvents="none" style={[styles.ribbon, { top: insets.top + 4 }]}>
+      <Text style={styles.ribbonText}>DEMO</Text>
+    </View>
+  );
 }
 
 function RootStack() {
@@ -66,6 +77,7 @@ function RootStack() {
             <Stack.Screen name="kosakata" />
             <Stack.Screen name="huruf" />
           </Stack>
+          {ENV.demo ? <DemoRibbon /> : null}
         </>
       )}
       {!splashDone && <AnimatedSplash ready={appReady} onDone={onSplashDone} />}
@@ -87,3 +99,16 @@ export default function RootLayout() {
     </SafeAreaProvider>
   );
 }
+
+const styles = StyleSheet.create({
+  ribbon: {
+    position: 'absolute',
+    right: 8,
+    backgroundColor: colors.navy,
+    borderRadius: 99,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    opacity: 0.85,
+  },
+  ribbonText: { color: '#FFFFFF', fontFamily: fonts.extrabold, fontSize: 10, letterSpacing: 1 },
+});

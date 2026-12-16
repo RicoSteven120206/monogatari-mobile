@@ -7,6 +7,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useContent } from '@/hooks/useContent';
 import { useSync } from '@/hooks/useSync';
 import { useToast } from '@/hooks/useToast';
+import { appInfo, checkUpdateNow } from '@/lib/appInfo';
 import { formatTanggal, isValidDayKey } from '@/lib/date';
 import { useApp } from '@/store/AppStore';
 import { helpLevel } from '@/store/selectors';
@@ -45,6 +46,8 @@ export default function PengaturanScreen() {
   const toast = useToast();
   const { profile } = state;
   const [examDate, setExamDate] = useState(profile.examDate ?? '');
+  const [checking, setChecking] = useState(false);
+  const info = appInfo();
   const dateOk = examDate === '' || isValidDayKey(examDate);
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
@@ -60,6 +63,16 @@ export default function PengaturanScreen() {
         ? `Masih ada ${sync.pending} perubahan yang belum terkirim. Jika sedang offline, perubahan itu akan hilang.`
         : 'Data belajar di perangkat ini akan dihapus. Progres di server tetap aman.';
     confirm('Keluar dari akun?', warn, () => void auth.logout());
+  };
+
+  const checkUpdate = async () => {
+    setChecking(true);
+    const res = await checkUpdateNow();
+    setChecking(false);
+    if (res === 'none') toast('Sudah versi terbaru.');
+    else if (res === 'disabled') toast('OTA update tidak aktif di mode development / web.');
+    else if (res === 'error') toast('Gagal mengecek update. Periksa koneksi internet.');
+    // 'reloading' → aplikasi dimuat ulang dengan versi baru
   };
 
   return (
@@ -152,9 +165,42 @@ export default function PengaturanScreen() {
         <Text variant="small" tone="muted">Data tersimpan di akunmu. Untuk menghapus data di HP ini, pilih Keluar di bagian Akun.</Text>
       )}
 
+      {ENV.demo ? (
+        <>
+          <Text variant="label" style={styles.ch}>ALAT DEMO</Text>
+          <Surface gap={8} style={styles.demoBox}>
+            <Text variant="small">
+              <Text variant="small" style={{ fontFamily: fonts.bold }}>Versi {info.version} · {info.variant}</Text>
+              {'\n'}Kanal: {info.channel} · Sumber: {info.source}
+            </Text>
+            <Text variant="small">
+              {ENV.skipWait ? '⏩ Lewati waktu tunggu: AKTIF. Pertemuan berikutnya langsung terbuka, tanpa wajib flashcard dulu dan tanpa batas 2 pertemuan per hari.' : 'Aturan waktu belajar aktif seperti versi production.'}
+            </Text>
+            <Text variant="small" tone="muted">
+              Update OTA diunduh otomatis saat aplikasi dibuka dan dipakai saat dibuka berikutnya. Tekan tombol di bawah untuk langsung
+              memakai versi terbaru.
+            </Text>
+            <Button title="Cek update sekarang" kind="secondary" loading={checking} onPress={() => void checkUpdate()} />
+            <Button
+              title={profile.premium ? 'Matikan premium (mode uji)' : 'Aktifkan premium (mode uji)'}
+              kind="secondary"
+              onPress={() => {
+                updateProfile({ premium: !profile.premium });
+                toast(profile.premium ? 'Premium dimatikan' : 'Premium aktif (mode uji)');
+              }}
+            />
+            <Button
+              title="Reset data demo"
+              kind="dangerGhost"
+              onPress={() => confirm('Reset data demo?', 'Semua progres di HP ini dihapus dan aplikasi kembali ke onboarding.', () => void resetAll())}
+            />
+          </Surface>
+        </>
+      ) : null}
+
       <Text variant="label" style={styles.ch}>TENTANG</Text>
       <Text variant="small" tone="faint" align="center">
-        Monogatari 2.0.0 · konten {content.version === 0 ? 'bawaan' : `versi ${content.version}`}. Penjadwalan memakai FSRS lewat
+        Monogatari {info.version}{ENV.demo ? ' (Demo)' : ''} · konten {content.version === 0 ? 'bawaan' : `versi ${content.version}`}. Penjadwalan memakai FSRS lewat
         library ts-fsrs (open-spaced-repetition, lisensi MIT). Data kata: JMdict (EDRDG), lisensi CC BY-SA 4.0. Soal simulasi meniru
         format ujian, bukan soal resmi.
       </Text>
@@ -199,4 +245,5 @@ const styles = StyleSheet.create({
   },
   inputErr: { borderColor: colors.danger },
   pic: { width: 56, height: 56 },
+  demoBox: { backgroundColor: '#EEF2FF', borderColor: colors.blueSoft },
 });

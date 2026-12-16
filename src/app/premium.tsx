@@ -115,15 +115,27 @@ export default function PremiumScreen() {
         </Surface>
       ) : null}
 
-      {ENV.offlineOnly ? (
+      {ENV.demo ? (
         <>
           <Surface tone="warning">
             <Text variant="small" tone="warning">
-              MODE UJI: pembayaran belum tersambung. Tombol di bawah hanya mengaktifkan premium di perangkat ini.
+              VERSI DEMO: tombol di bawah hanya mengubah status premium di perangkat ini, tanpa pembayaran.
             </Text>
           </Surface>
-          <Button title="Aktifkan premium (mode uji)" kind="gold" onPress={() => { updateProfile({ premium: true }); close(); }} />
+          <Button
+            title={state.profile.premium ? 'Matikan premium (mode uji)' : 'Aktifkan premium (mode uji)'}
+            kind={ENV.offlineOnly ? 'gold' : 'secondary'}
+            onPress={() => { updateProfile({ premium: !state.profile.premium }); close(); }}
+          />
         </>
+      ) : null}
+
+      {ENV.offlineOnly ? (
+        ENV.demo ? null : (
+          <Surface tone="warning">
+            <Text variant="small" tone="warning">Pembayaran belum tersedia. Coba lagi setelah aplikasi diperbarui.</Text>
+          </Surface>
+        )
       ) : !signedIn ? (
         <Button title="Masuk dulu untuk berlangganan" kind="gold" onPress={() => router.push('/masuk')} />
       ) : waitingPayment ? (

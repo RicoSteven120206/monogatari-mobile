@@ -1,0 +1,57 @@
+name: Production (main)
+
+on:
+  push:
+    branches: ['main']
+
+jobs:
+  typecheck:
+    name: Typecheck
+    steps:
+      - uses: eas/checkout
+      - uses: eas/install_node_modules
+      - name: tsc
+        run: npx tsc --noEmit
+
+  fingerprint:
+    name: Fingerprint native
+    needs: [typecheck]
+    environment: production
+    type: fingerprint
+
+  get_build:
+    name: Cari AAB production yang cocok
+    needs: [fingerprint]
+    type: get-build
+    params:
+      platform: android
+      profile: production
+      fingerprint_hash: ${{ needs.fingerprint.outputs.android_fingerprint_hash }}
+      wait_for_in_progress: true
+
+  build:
+    name: Build AAB production baru
+    needs: [get_build]
+    if: ${{ !needs.get_build.outputs.build_id }}
+    type: build
+    params:
+      platform: android
+      profile: production
+
+  submit:
+    name: Kirim ke Play Console
+    needs: [build]
+    type: submit
+    params:
+      build_id: ${{ needs.build.outputs.build_id }}
+      profile: production
+
+  update:
+    name: OTA update ke channel production
+    needs: [get_build]
+    if: ${{ needs.get_build.outputs.build_id }}
+    environment: production
+    type: update
+    params:
+      platform: android
+      channel: production
