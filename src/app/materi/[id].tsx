@@ -1,6 +1,6 @@
 import { Button, JpText, Surface, Text } from '@/components/atoms';
 import { StatTile, TopBar } from '@/components/molecules';
-import { QuestionCard } from '@/components/organisms';
+import { DoneList, DoneSeal, FinishHeader, QuestionCard, SessionTracker, StampCard, scoreTone, type DoneItem } from '@/components/organisms';
 import { ScreenTemplate, SessionTemplate } from '@/components/templates';
 import { useContent } from '@/hooks/useContent';
 import { useStudyTimer } from '@/hooks/useStudyTimer';
@@ -8,15 +8,15 @@ import { cardIdsForMeeting, findMeeting } from '@/lib/cards';
 import { buildKanaQuiz, buildQuiz, buildWordQuiz, type QuizQuestion } from '@/lib/quiz';
 import { speakJa } from '@/lib/speech';
 import { useApp } from '@/store/AppStore';
+import { firstMeetingStamp, meetingLabel, todaySession } from '@/store/progressSelectors';
 import { meetingLock } from '@/store/selectors';
 import { colors, radius } from '@/theme/index';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Image, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 type Phase = 'materi' | 'kuis' | 'latihan' | 'selesai';
 
-const gutspose = require('../../../assets/img/gutspose.webp');
 
 export default function MateriScreen() {
   useStudyTimer();
@@ -34,7 +34,9 @@ export default function MateriScreen() {
   const totalQs = kuisQs.length + latQs.length;
   const [qi, setQi] = useState(0);
   const [picked, setPicked] = useState<number | null>(null);
-  const [correct, setCorrect] = useState(0);
+  const [kuisCorrect, setKuisCorrect] = useState(0);
+  const [latCorrect, setLatCorrect] = useState(0);
+  const correct = kuisCorrect + latCorrect;
   const [focus, setFocus] = useState(0);
   const [wasDone] = useState(() => !!(meeting && state.meetingsDone[meeting.id]));
 
@@ -184,7 +186,7 @@ export default function MateriScreen() {
           bigJp
           onSelect={(i) => {
             setPicked(i);
-            if (i === q.answerIndex) setCorrect((c) => c + 1);
+            if (i === q.answerIndex) (phase === 'kuis' ? setKuisCorrect : setLatCorrect)((c) => c + 1);
             speakJa(q.speak);
           }}
         />
@@ -196,24 +198,55 @@ export default function MateriScreen() {
   const newCards = cardIdsForMeeting(content, meeting.id).length;
   const story = content.stories.find((s) => s.unlockAfterMeetingId === meeting.id);
   const firstFlashcard = !state.tutorialDone && newCards > 0;
+  const isTes = meeting.kind === 'tes';
+  const label = meetingLabel(content, meeting);
+  const kanaNew = meeting.kanaIds.map((k) => content.kana[k]).filter(Boolean);
+  const wordsNew = meeting.wordIds.map((w) => content.words[w]).filter(Boolean);
+  const session = todaySession(state, content);
+  const stamp = firstMeetingStamp(state, !wasDone);
+
+  const items: DoneItem[] = isTes
+    ? [{ title: meeting.title, detail: `${latQs.length} soal bacaan huruf`, score: `${latCorrect}/${latQs.length}`, scoreTone: scoreTone(latCorrect, latQs.length) }]
+    : [
+        { title: 'Baca materi', detail: `${kanaNew.length} ${kanaNew.some((k) => k.script === 'kanji') ? 'huruf/kanji' : 'huruf'} baru: ${kanaNew.map((k) => k.char).join(' ')}` },
+        ...(kuisQs.length
+          ? [{ title: 'Kuis singkat (huruf)', detail: `benar ${kuisCorrect} dari ${kuisQs.length}`, score: `${kuisCorrect}/${kuisQs.length}`, scoreTone: scoreTone(kuisCorrect, kuisQs.length) }]
+          : []),
+        ...(latQs.length
+          ? [{
+              title: 'Latihan kosakata',
+              detail: `benar ${latCorrect} dari ${latQs.length} · ${wordsNew.map((w) => w.kanji ?? w.kana).join(' ')}`,
+              score: `${latCorrect}/${latQs.length}`,
+              scoreTone: scoreTone(latCorrect, latQs.length),
+            }]
+          : []),
+      ];
+
   return (
-    <ScreenTemplate>
-      <View style={{ alignItems: 'center', gap: 8, paddingTop: 28 }}>
-        <Image source={gutspose} style={{ width: 180, height: 180 }} resizeMode="contain" accessibilityIgnoresInvertColors />
-        <Text variant="h1" align="center">{meeting.kind === 'tes' ? 'Mini tes selesai' : 'Pertemuan selesai!'}</Text>
-      </View>
+    <ScreenTemplate
+      footer={
+        <>
+          {story && !state.storiesDone[story.id] ? (
+            <Button title={`Baca cerita: ${story.title} ›`} onPress={() => router.replace(`/cerita/${story.id}`)} />
+          ) : null}
+          {firstFlashcard ? <Button title="Kenalan dengan flashcard" kind={story ? 'secondary' : 'primary'} onPress={() => router.replace('/flashcard')} /> : null}
+          <Button title="Kembali ke Beranda" kind="secondary" onPress={() => router.dismissTo('/')} />
+        </>
+      }>
+      <FinishHeader
+        kind={isTes ? 'tes' : 'pertemuan'}
+        tag={label.toUpperCase()}
+        title={isTes ? `${meeting.title} selesai!` : `${label.split(' · ')[0]} selesai!`}
+        sub={isTes ? 'Semua huruf di fase ini sudah dicek.' : 'Satu pertemuan = baca materi + kuis singkat + latihan kosakata'}
+        art={<DoneSeal />}
+      />
+      <DoneList title={isTes ? 'Yang baru saja kamu selesaikan' : 'Isi pertemuan ini · semua ✓'} items={items} />
       <View style={{ flexDirection: 'row', gap: 10 }}>
-        <StatTile value={`${correct}/${totalQs}`} label="benar" tone="green" />
-        {newCards > 0 && !wasDone ? <StatTile value={`+${newCards}`} label="kartu baru" /> : null}
+        {newCards > 0 && !wasDone ? <StatTile value={`+${newCards}`} label="kartu baru masuk flashcard" /> : null}
+        <StatTile value={`${correct}/${totalQs}`} label={isTes ? 'soal benar' : 'soal benar di pertemuan ini'} tone="green" />
       </View>
-      {newCards > 0 && !wasDone ? (
-        <Surface tone="info">
-          <Text variant="small">Kartu baru masuk flashcard dan akan muncul lagi sesuai jadwal FSRS.</Text>
-        </Surface>
-      ) : null}
-      {firstFlashcard ? <Button title="Kenalan dengan flashcard" onPress={() => router.replace('/flashcard')} /> : null}
-      {story ? <Button title={`Baca cerita: ${story.title}`} kind="dark" icon="book" onPress={() => router.replace(`/cerita/${story.id}`)} /> : null}
-      <Button title="Kembali ke Beranda" kind="secondary" onPress={() => router.dismissTo('/')} />
+      <SessionTracker session={session} />
+      {stamp ? <StampCard stamp={stamp} /> : null}
     </ScreenTemplate>
   );
 }

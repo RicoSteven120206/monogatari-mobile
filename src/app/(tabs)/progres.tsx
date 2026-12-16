@@ -1,16 +1,16 @@
 import { Text } from '@/components/atoms';
 import { StatTile } from '@/components/molecules';
+import { CategoryDonut } from '@/components/organisms';
 import { ScreenTemplate } from '@/components/templates';
 import { useContent } from '@/hooks/useContent';
 import { dayKey, dayName, formatDate } from '@/lib/date';
 import { JFT, N4 } from '@/lib/exam';
 import { MASTERED_STABILITY } from '@/lib/fsrs';
 import { useApp } from '@/store/AppStore';
+import { categoryStats, vocabList } from '@/store/progressSelectors';
 import {
   bestStreak,
   cardLevelCounts,
-  categoryProgress,
-  charLevel,
   daysToExam,
   helpLevel,
   journey,
@@ -18,57 +18,19 @@ import {
   streak,
   weakestSection,
   weekSummary,
-  type CardLevel,
 } from '@/store/selectors';
 import { colors, fonts, jpFont, radius, shadow, space } from '@/theme/index';
 import { router } from 'expo-router';
 import { Pressable, Text as RNText, StyleSheet, View } from 'react-native';
-
-/** Urutan huruf dasar (46) untuk grid — hanya tampilan; status diambil dari kartu. */
-const HIRAGANA = [...'あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん'];
-const KATAKANA = [...'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン'];
-
-const LEVEL_STYLE: Record<CardLevel, { bg: string; fg: string }> = {
-  mature: { bg: colors.red, fg: '#FFFFFF' },
-  learning: { bg: colors.redLine, fg: colors.ink },
-  none: { bg: '#F2EEE5', fg: colors.ink3 },
-};
-const LEVEL_LABEL: Record<CardLevel, string> = { mature: 'dikuasai', learning: 'sedang dipelajari', none: 'belum' };
-
-function KanaGrid({ chars, level }: { chars: string[]; level: (c: string) => CardLevel }) {
-  return (
-    <View style={styles.grid}>
-      {chars.map((c) => {
-        const lv = level(c);
-        return (
-          <View key={c} style={[styles.cell, { backgroundColor: LEVEL_STYLE[lv].bg }]} accessibilityLabel={`${c}, ${LEVEL_LABEL[lv]}`}>
-            <RNText style={[styles.cellText, { color: LEVEL_STYLE[lv].fg }]}>{c}</RNText>
-          </View>
-        );
-      })}
-    </View>
-  );
-}
-
-function Legend({ levels }: { levels: CardLevel[] }) {
-  return (
-    <View style={styles.legend}>
-      {levels.map((lv) => (
-        <View key={lv} style={styles.legendItem}>
-          <View style={[styles.sq, { backgroundColor: LEVEL_STYLE[lv].bg }]} />
-          <Text variant="small" tone="muted">{LEVEL_LABEL[lv]}</Text>
-        </View>
-      ))}
-    </View>
-  );
-}
 
 export default function ProgresScreen() {
   const { state } = useApp();
   const { content } = useContent();
   const { profile } = state;
   const counts = cardLevelCounts(state);
-  const cats = categoryProgress(state, content);
+  const cats = categoryStats(state, content);
+  const vocab = vocabList(state, content);
+  const learnedVocab = vocab.filter((v) => v.level !== 'none').length;
   const week = reviewsLast7(state);
   const sum = weekSummary(state);
   const trip = journey(state, content);
@@ -77,38 +39,70 @@ export default function ProgresScreen() {
   const today = dayKey();
   const exam = profile.exam === 'JFT' ? 'JFT-Basic' : 'JLPT N4';
   const examDays = daysToExam(state);
-  const level = (c: string) => charLevel(state, content, c);
   const attempts = state.attempts.slice(0, 5);
 
   return (
     <ScreenTemplate edges={['top']} gap={space.md}>
       <View style={{ gap: 4 }}>
         <Text variant="h1" accessibilityRole="header">Progres</Text>
-        <Text tone="muted">Target: {exam} · Tahap {helpLevel(state)} bantuan</Text>
+        <Text tone="muted">
+          Target: {exam} · Tahap {helpLevel(state)} bantuan{examDays !== null && examDays >= 0 ? ` · ${examDays} hari lagi` : ''}
+        </Text>
       </View>
 
-      {examDays !== null && examDays >= 0 ? (
-        <View style={styles.pill2}>
-          <Text variant="small" tone="blue" style={styles.pill2Text}>
-            📅 {examDays === 0 ? `Hari ini ujian ${exam}. Semangat!` : `${examDays} hari menuju ${exam}`}
-          </Text>
+      {/* ----- streak & kartu ----- */}
+      <View style={styles.stats}>
+        <StatTile value={`🔥 ${streak(state)}`} label={`hari beruntun · rekor ${bestStreak(state)}`} />
+        <StatTile value={counts.learning + counts.mature} label={`kartu dipelajari · ${counts.mature} dikuasai`} />
+      </View>
+
+      {/* ----- per kategori ----- */}
+      <View style={styles.between}>
+        <Text variant="label">PER KATEGORI</Text>
+        <View style={styles.legend}>
+          <Dot color={colors.red} label="dikuasai" />
+          <Dot color={colors.redLine} label="dipelajari" />
+          <Dot color={colors.line} label="belum" />
         </View>
-      ) : null}
+      </View>
+      <View style={styles.grid2}>
+        {cats.slice(0, 2).map(({ key, ...c }) => (
+          <CategoryDonut key={key} {...c} onPress={() => router.push({ pathname: '/huruf', params: { script: key } })} />
+        ))}
+      </View>
+      <View style={styles.grid2}>
+        {cats.slice(2).map(({ key, ...c }) => (
+          <CategoryDonut
+            key={key}
+            {...c}
+            onPress={() => (key === 'kata' ? router.push('/kosakata') : router.push({ pathname: '/huruf', params: { script: key } }))}
+          />
+        ))}
+      </View>
 
-      {/* ----- 4 kotak angka ----- */}
-      <View style={styles.stats}>
-        <StatTile value={streak(state)} label="hari berturut-turut 🔥" />
-        <StatTile value={bestStreak(state)} label="rekor terpanjang" />
+      {/* ----- kosakata ----- */}
+      <View style={[styles.between, styles.ch]}>
+        <Text variant="label">KOSAKATA · {learnedVocab} DARI {vocab.length}</Text>
+        <Pressable onPress={() => router.push('/kosakata')} hitSlop={8} accessibilityRole="link">
+          <Text variant="small" tone="red" style={{ fontFamily: fonts.extrabold }}>Lihat semua ›</Text>
+        </Pressable>
       </View>
-      <View style={styles.stats}>
-        <StatTile value={counts.learning} label="sedang dipelajari 🌱" />
-        <StatTile value={counts.mature} label="dikuasai 🌳" tone={counts.mature > 0 ? 'green' : 'default'} />
-      </View>
+      <Pressable onPress={() => router.push('/kosakata')} style={styles.box} accessibilityRole="button" accessibilityLabel="Lihat daftar kosakata">
+        <View style={styles.chips}>
+          {vocab.map((v) => (
+            <View
+              key={v.id}
+              style={[styles.chip, v.level === 'mature' ? styles.chipMature : v.level === 'learning' ? styles.chipLearning : styles.chipNone]}>
+              <RNText style={[styles.chipText, v.level === 'none' && { color: colors.ink3 }, v.level === 'mature' && { color: '#FFFFFF' }]}>{v.front}</RNText>
+            </View>
+          ))}
+        </View>
+      </Pressable>
 
       <View style={styles.tip}>
         <Text variant="small" style={{ lineHeight: 20 }}>
           <Text variant="small" style={{ fontFamily: fonts.extrabold }}>Dikuasai</Text> = kamu diperkirakan masih ingat kartu itu walau
-          3 minggu tidak melihatnya (stability FSRS ≥ {MASTERED_STABILITY} hari). Kartu yang dikuasai tetap muncul, hanya makin jarang.
+          3 minggu tidak melihatnya (stability FSRS ≥ {MASTERED_STABILITY} hari).
         </Text>
       </View>
 
@@ -119,29 +113,6 @@ export default function ProgresScreen() {
         <StatTile value={`${sum.activeDays}/7`} label="hari aktif" tone={sum.activeDays >= 5 ? 'green' : 'default'} />
         <StatTile value={sum.reviews} label="kartu diulang" />
       </View>
-      <Text variant="small" tone="faint">
-        {sum.activeDays >= 5 ? 'Ritme bagus! Belajar 5 hari atau lebih dalam seminggu membuat ingatan bertahan.' : 'Target: aktif minimal 5 dari 7 hari, cukup ± 15 menit per hari.'}
-      </Text>
-
-      {/* ----- per kategori ----- */}
-      <Text variant="label" style={styles.ch}>PER KATEGORI</Text>
-      {cats.map((c) => {
-        const known = c.mature + c.learning;
-        return (
-          <View key={c.key} style={styles.barRow} accessibilityLabel={`${c.label}: ${known} dari ${c.total} sudah jadi kartu, ${c.mature} dikuasai`}>
-            <Text variant="body" style={styles.barLabel}>{c.label}</Text>
-            <View style={styles.track}>
-              <View style={[styles.fillMature, { width: `${(c.mature / c.total) * 100}%` }]} />
-              <View style={[styles.fillLearning, { width: `${(c.learning / c.total) * 100}%` }]} />
-            </View>
-            <View style={styles.barNumBox}>
-              <Text variant="bodyBold" style={styles.barNum}>{known}/{c.total}</Text>
-              <Text variant="small" tone={c.mature > 0 ? 'green' : 'faint'} style={styles.barSub}>{c.mature} dikuasai</Text>
-            </View>
-          </View>
-        );
-      })}
-      <Legend levels={['mature', 'learning']} />
 
       {/* ----- grafik 7 hari ----- */}
       <Text variant="label" style={styles.ch}>KARTU DIULANG 7 HARI TERAKHIR</Text>
@@ -197,29 +168,25 @@ export default function ProgresScreen() {
             );
           })}
           {weak ? (
-            profile.premium ? (
-              <View style={styles.weak}>
-                <Text variant="small">
-                  <Text variant="small" style={{ fontFamily: fonts.bold }}>Bagian terlemah: </Text>
-                  {weak.name} ({weak.correct}/{weak.total} benar). Ulangi materi dan latihan di bagian ini dulu.
-                </Text>
-              </View>
-            ) : (
-              <Pressable onPress={() => router.push('/premium')} style={styles.weakLocked} accessibilityRole="button">
-                <Text variant="small" tone="muted">🔒 Analisis bagian terlemah tersedia di Premium ›</Text>
-              </Pressable>
-            )
+            <View style={styles.weak}>
+              <Text variant="small">
+                <Text variant="small" style={{ fontFamily: fonts.bold }}>Bagian terlemah: </Text>
+                {weak.name} ({weak.correct}/{weak.total} benar). Ulangi materi dan latihan di bagian ini dulu.
+              </Text>
+            </View>
           ) : null}
         </View>
       )}
-
-      {/* ----- grid huruf ----- */}
-      <Text variant="label" style={styles.ch}>HIRAGANA</Text>
-      <KanaGrid chars={HIRAGANA} level={level} />
-      <Text variant="label" style={styles.ch}>KATAKANA</Text>
-      <KanaGrid chars={KATAKANA} level={level} />
-      <Legend levels={['mature', 'learning', 'none']} />
     </ScreenTemplate>
+  );
+}
+
+function Dot({ color, label }: { color: string; label: string }) {
+  return (
+    <View style={styles.legendItem}>
+      <View style={[styles.dot, { backgroundColor: color }]} />
+      <Text variant="small" tone="muted" style={{ fontSize: 11 }}>{label}</Text>
+    </View>
   );
 }
 
@@ -230,7 +197,7 @@ function JourneyRow({ icon, label, value, ratio }: { icon: string; label: string
         <RNText style={styles.jIcText}>{icon}</RNText>
       </View>
       <View style={{ flex: 1, gap: 5 }}>
-        <View style={styles.jHead}>
+        <View style={styles.between}>
           <Text variant="body">{label}</Text>
           <Text variant="bodyBold">{value}</Text>
         </View>
@@ -246,18 +213,19 @@ function JourneyRow({ icon, label, value, ratio }: { icon: string; label: string
 
 const styles = StyleSheet.create({
   stats: { flexDirection: 'row', gap: 10 },
-  pill2: { alignSelf: 'flex-start', backgroundColor: colors.blueSoft2, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 7 },
-  pill2Text: { fontFamily: fonts.bold },
-  tip: { backgroundColor: colors.warningSoft, borderWidth: 1, borderColor: colors.warningLine, borderRadius: radius.md, padding: 13 },
+  between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   ch: { marginTop: 6 },
-  barRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  barLabel: { width: 84 },
-  track: { flex: 1, height: 10, borderRadius: 6, backgroundColor: colors.line, overflow: 'hidden', flexDirection: 'row' },
-  fillMature: { height: '100%', backgroundColor: colors.red },
-  fillLearning: { height: '100%', backgroundColor: colors.redLine },
-  barNumBox: { minWidth: 70, alignItems: 'flex-end' },
-  barNum: { textAlign: 'right' },
-  barSub: { fontSize: 11, lineHeight: 14, textAlign: 'right' },
+  legend: { flexDirection: 'row', gap: 10 },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  dot: { width: 10, height: 10, borderRadius: 5 },
+  grid2: { flexDirection: 'row', gap: 10 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  chip: { borderRadius: 99, paddingHorizontal: 10, paddingVertical: 5 },
+  chipLearning: { backgroundColor: '#FFE2DF' },
+  chipMature: { backgroundColor: colors.red },
+  chipNone: { backgroundColor: colors.muted, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.line2 },
+  chipText: { fontFamily: jpFont, fontSize: 13, color: colors.ink, fontWeight: '600' },
+  tip: { backgroundColor: colors.warningSoft, borderWidth: 1, borderColor: colors.warningLine, borderRadius: radius.md, padding: 13 },
   chart: {
     flexDirection: 'row',
     alignItems: 'flex-end',
@@ -281,17 +249,9 @@ const styles = StyleSheet.create({
   jRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   jIc: { width: 36, height: 36, borderRadius: 10, backgroundColor: colors.redSoft, alignItems: 'center', justifyContent: 'center' },
   jIcText: { fontFamily: jpFont, fontSize: 17, color: colors.red, fontWeight: '700' },
-  jHead: { flexDirection: 'row', justifyContent: 'space-between' },
   jTrack: { height: 6, borderRadius: 4, backgroundColor: colors.line, overflow: 'hidden' },
   jFill: { height: '100%', backgroundColor: colors.red, borderRadius: 4 },
   attempt: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   attemptLine: { borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 12 },
   weak: { backgroundColor: colors.warningSoft, borderRadius: radius.md, padding: 10 },
-  weakLocked: { backgroundColor: colors.muted, borderRadius: radius.md, padding: 10 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  cell: { width: '18.4%', aspectRatio: 1.55, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  cellText: { fontSize: 17, fontFamily: jpFont, fontWeight: '500' },
-  legend: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginTop: 4 },
-  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  sq: { width: 14, height: 14, borderRadius: 4 },
 });

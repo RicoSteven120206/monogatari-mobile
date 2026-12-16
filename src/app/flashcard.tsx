@@ -1,5 +1,6 @@
 import { Button, Text } from '@/components/atoms';
-import { FlashCard, RatingBar } from '@/components/organisms';
+import { GRADE_VIVID } from '@/components/molecules/RateButton';
+import { DoneList, FinishHeader, FlashCard, RatingBar, SessionTracker, StampCard } from '@/components/organisms';
 import { ScreenTemplate, SessionTemplate } from '@/components/templates';
 import { useContent } from '@/hooks/useContent';
 import { useStudyTimer } from '@/hooks/useStudyTimer';
@@ -8,6 +9,7 @@ import { daysUntilMaterial, FC_MAX_COMEBACK, FC_MIN, MATERIAL_HOLD_LIMIT } from 
 import { previewIntervals, Rating, type Grade } from '@/lib/fsrs';
 import { speakJa } from '@/lib/speech';
 import { useApp } from '@/store/AppStore';
+import { streakStamp, todaySession } from '@/store/progressSelectors';
 import { dueCardIds, helpLevel, meetingLock, nextMeeting, sessionQueue } from '@/store/selectors';
 import { colors, fonts, space } from '@/theme/index';
 import { router } from 'expo-router';
@@ -40,7 +42,7 @@ export default function FlashcardScreen() {
   const [queue, setQueue] = useState<string[]>(session.ids);
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
-  const [stats, setStats] = useState({ reviewed: 0, remembered: 0 });
+  const [stats, setStats] = useState({ reviewed: 0, remembered: 0, again: 0, hard: 0, good: 0, easy: 0 });
   const [showTutorial, setShowTutorial] = useState(!state.tutorialDone);
   const [tutStep, setTutStep] = useState(0);
   const [tutFlip, setTutFlip] = useState(false);
@@ -78,7 +80,8 @@ export default function FlashcardScreen() {
   const rate = (grade: Grade) => {
     if (!id || !flipped) return;
     reviewCard(id, grade);
-    setStats((s) => ({ reviewed: s.reviewed + 1, remembered: s.remembered + (grade === Rating.Again ? 0 : 1) }));
+    const key = grade === Rating.Again ? 'again' : grade === Rating.Hard ? 'hard' : grade === Rating.Good ? 'good' : 'easy';
+    setStats((s) => ({ ...s, reviewed: s.reviewed + 1, remembered: s.remembered + (grade === Rating.Again ? 0 : 1), [key]: s[key] + 1 }));
     if (grade === Rating.Again && !repeated.current.has(id)) {
       repeated.current.add(id);
       setQueue((q) => [...q, id]); // ulang sekali di akhir sesi
@@ -142,11 +145,12 @@ export default function FlashcardScreen() {
     const unlocked = !!next && !meetingLock(state, content, next).locked;
     const comebackLeft = mode === 'comeback' && remaining > 0;
     const hold = mode === 'comeback' && remaining > MATERIAL_HOLD_LIMIT;
-
-    let title = 'Flashcard selesai!';
-    // v4.6: sebut langkah yang benar-benar terbuka (pertemuan baru atau mini tes)
+    const session = todaySession(state, content);
+    const stamp = stats.reviewed > 0 ? streakStamp(state) : null;
     const nextLabel = next?.kind === 'tes' ? 'mini tes' : 'materi';
-    let sub = `${stats.reviewed} kartu diulang.${unlocked ? (next?.kind === 'tes' ? ` ${next.title} sudah terbuka.` : ' Pertemuan berikutnya sudah terbuka.') : ''}`;
+
+    let title = 'Flashcard hari ini selesai';
+    let sub = 'Kamu mengulang kartu lama. Materi baru belum dikerjakan.';
     let pic = gutspose;
     if (stats.reviewed === 0) {
       title = mode === 'comeback' ? 'Cicilan hari ini sudah beres' : 'Tidak ada kartu';
@@ -159,6 +163,13 @@ export default function FlashcardScreen() {
       pic = studyWoman;
     }
 
+    const dist: [keyof typeof GRADE_VIVID, string, number][] = [
+      ['again', 'Lupa', stats.again],
+      ['hard', 'Sulit', stats.hard],
+      ['good', 'Bisa', stats.good],
+      ['easy', 'Mudah', stats.easy],
+    ];
+
     return (
       <ScreenTemplate
         footer={
@@ -167,11 +178,33 @@ export default function FlashcardScreen() {
             <Button title="Kembali ke beranda" kind={next && unlocked ? 'secondary' : 'primary'} onPress={() => router.dismissTo('/')} />
           </>
         }>
-        <View style={styles.hero}>
-          <Image source={pic} style={styles.winPic} resizeMode="contain" accessibilityIgnoresInvertColors />
-          <Text variant="h1" align="center">{title}</Text>
-          <Text tone="muted" align="center">{sub}</Text>
-        </View>
+        <FinishHeader
+          kind="flashcard"
+          tag="FLASHCARD HARIAN"
+          title={title}
+          sub={sub}
+          art={<Image source={pic} style={styles.winPic} resizeMode="contain" accessibilityIgnoresInvertColors />}
+        />
+        {stats.reviewed > 0 ? (
+          <DoneList
+            items={[
+              {
+                title: `Flashcard · ${stats.reviewed} kartu dinilai`,
+                detail: `ingat ${stats.remembered} · lupa ${stats.again}${stats.again > 0 ? ' (sudah diulang di akhir sesi)' : ''}`,
+              },
+            ]}>
+            <View style={styles.dist}>
+              {dist.map(([k, , n]) => (n > 0 ? <View key={k} style={{ flex: n, backgroundColor: GRADE_VIVID[k] }} /> : null))}
+            </View>
+            <View style={styles.distLabels}>
+              {dist.map(([k, label, n]) => (
+                <Text key={k} variant="small" tone="muted" style={{ fontSize: 11, fontFamily: fonts.bold }}>
+                  {label} {n}
+                </Text>
+              ))}
+            </View>
+          </DoneList>
+        ) : null}
         {hold ? (
           <View style={styles.tip}>
             <Text variant="small">
@@ -180,6 +213,8 @@ export default function FlashcardScreen() {
             </Text>
           </View>
         ) : null}
+        <SessionTracker session={session} />
+        {stamp ? <StampCard stamp={stamp} /> : null}
       </ScreenTemplate>
     );
   }
@@ -222,8 +257,9 @@ export default function FlashcardScreen() {
 }
 
 const styles = StyleSheet.create({
-  hero: { alignItems: 'center', gap: 10, paddingTop: 36, paddingBottom: 18 },
-  winPic: { width: 200, height: 200, maxWidth: '62%' },
+  winPic: { width: 150, height: 150 },
+  dist: { flexDirection: 'row', height: 8, borderRadius: 5, overflow: 'hidden', backgroundColor: colors.line },
+  distLabels: { flexDirection: 'row', justifyContent: 'space-between', marginTop: -4 },
   tip: { backgroundColor: colors.warningSoft, borderWidth: 1, borderColor: colors.warningLine, borderRadius: 14, padding: 13 },
   pill2: { backgroundColor: colors.blueSoft2, borderRadius: 14, paddingVertical: 10, paddingHorizontal: 14 },
   pill2Text: { fontFamily: fonts.semibold },

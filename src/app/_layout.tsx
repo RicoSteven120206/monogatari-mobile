@@ -63,6 +63,8 @@ function RootStack() {
             <Stack.Screen name="simulasi" options={{ gestureEnabled: false }} />
             <Stack.Screen name="premium" options={{ presentation: 'modal' }} />
             <Stack.Screen name="pengaturan" />
+            <Stack.Screen name="kosakata" />
+            <Stack.Screen name="huruf" />
           </Stack>
         </>
       )}

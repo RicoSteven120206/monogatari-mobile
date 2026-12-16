@@ -1,18 +1,18 @@
 import { Button, JpText, Surface, Text } from '@/components/atoms';
-import { StatTile, TopBar } from '@/components/molecules';
-import { QuestionCard } from '@/components/organisms';
+import { TopBar } from '@/components/molecules';
+import { DoneList, FinishHeader, QuestionCard, scoreTone, SessionTracker, StampCard } from '@/components/organisms';
 import { ScreenTemplate, SessionTemplate } from '@/components/templates';
 import { useContent } from '@/hooks/useContent';
 import { useStudyTimer } from '@/hooks/useStudyTimer';
 import { speakJa } from '@/lib/speech';
 import { buildStoryPractice, PRACTICE_LABEL, type ArrangePractice, type Practice } from '@/lib/storyPractice';
 import { useApp } from '@/store/AppStore';
+import { firstStoryStamp, todaySession } from '@/store/progressSelectors';
 import { colors, fonts, radius } from '@/theme/index';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, Text as RNText, StyleSheet, View } from 'react-native';
 
-const gutspose = require('../../../assets/img/gutspose.webp');
 
 export default function LatihanScreen() {
   useStudyTimer();
@@ -26,7 +26,8 @@ export default function LatihanScreen() {
   const [picked, setPicked] = useState<number | null>(null);
   const [arranged, setArranged] = useState<number[]>([]); // indeks potongan yang sudah dipilih
   const [checked, setChecked] = useState(false);          // soal susun sudah diperiksa
-  const [correct, setCorrect] = useState(0);
+  const [results, setResults] = useState<boolean[]>([]); // benar/salah per soal
+  const correct = results.filter(Boolean).length;
   const [done, setDone] = useState(false);
 
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
@@ -48,26 +49,40 @@ export default function LatihanScreen() {
   // ----- selesai -----
   if (done) {
     const firstFlashcard = !state.tutorialDone && Object.keys(state.cards).length > 0;
+    const session = todaySession(state, content);
+    const allDone = session.total > 0 && session.done === session.total;
+    const stamp = firstStoryStamp(state, story.id);
     return (
       <ScreenTemplate
         footer={
           <>
             {firstFlashcard ? <Button title="Kenalan dengan flashcard" onPress={() => router.replace('/flashcard')} /> : null}
             <Button title="Kembali ke Beranda" kind={firstFlashcard ? 'secondary' : 'primary'} onPress={() => router.dismissTo('/')} />
+            <Pressable onPress={() => router.replace('/progres')} accessibilityRole="link" style={{ alignSelf: 'center', padding: 6 }}>
+              <Text variant="bodyBold" tone="muted">Lihat progres</Text>
+            </Pressable>
           </>
         }>
-        <View style={styles.hero}>
-          <Image source={gutspose} style={{ width: 180, height: 180 }} resizeMode="contain" accessibilityIgnoresInvertColors />
-          <Text variant="h1" align="center">Latihan selesai!</Text>
-          <Text tone="muted" align="center">{story.title} · Part {story.part}</Text>
-        </View>
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          <StatTile value={`${correct}/${items.length}`} label="benar" tone="green" />
-          <StatTile value={items.length} label="tipe soal" />
-        </View>
-        <Surface tone="info">
-          <Text variant="small">Kata dari cerita ini akan muncul lagi di flashcard sesuai jadwal FSRS.</Text>
-        </Surface>
+        <FinishHeader
+          kind="cerita"
+          tag={`CERITA + LATIHAN · ${story.title.toUpperCase()}`}
+          title={allDone ? 'Semua langkah hari ini beres!' : 'Latihan cerita selesai!'}
+          sub={allDone ? 'Cerita dan latihannya sudah selesai. Sampai besok!' : 'Cerita dan latihannya sudah selesai.'}
+          art={<RNText style={{ fontSize: 54 }}>🎉</RNText>}
+        />
+        <DoneList
+          items={[
+            { title: `Cerita · Part ${story.part}`, detail: `${story.lines.length} kalimat dibaca` },
+            {
+              title: `Latihan cerita (${items.length} tipe)`,
+              detail: items.map((it, i) => `${PRACTICE_LABEL[it.kind].toLowerCase()} ${results[i] ? '✓' : '✗'}`).join(' · '),
+              score: `${correct}/${items.length}`,
+              scoreTone: scoreTone(correct, items.length),
+            },
+          ]}
+        />
+        <SessionTracker session={session} />
+        {stamp ? <StampCard stamp={stamp} /> : null}
       </ScreenTemplate>
     );
   }
@@ -99,7 +114,7 @@ export default function LatihanScreen() {
             disabled={arranged.length !== q.pieces.length}
             onPress={() => {
               setChecked(true);
-              if (arranged.map((i) => q.pieces[i]).join('') === q.answer.join('')) setCorrect((c) => c + 1);
+              setResults((r) => [...r, arranged.map((i) => q.pieces[i]).join('') === q.answer.join('')]);
               speakJa(q.answer.join(''));
             }}
           />
@@ -140,7 +155,7 @@ export default function LatihanScreen() {
           bigJp={q.kind === 'arti'}
           onSelect={(i) => {
             setPicked(i);
-            if (i === q.answerIndex) setCorrect((c) => c + 1);
+            setResults((r) => [...r, i === q.answerIndex]);
             speakJa(q.speak);
           }}
         />
@@ -207,7 +222,6 @@ function Arrange({
 }
 
 const styles = StyleSheet.create({
-  hero: { alignItems: 'center', gap: 8, paddingTop: 28 },
   badge: { backgroundColor: colors.navy, borderRadius: 99, paddingHorizontal: 10, paddingVertical: 5 },
   badgeText: { fontSize: 11.5, lineHeight: 15, fontFamily: fonts.extrabold },
   speaker: { alignSelf: 'flex-start', backgroundColor: colors.navy, borderRadius: 99, paddingHorizontal: 10, paddingVertical: 3 },

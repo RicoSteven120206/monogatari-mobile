@@ -40,10 +40,29 @@ export type StoryToken = {
   note?: string;                 // penjelasan tata bahasa
 };
 
+/** Satu kalimat alternatif untuk situasi tertentu (tab "Alternatif" di papan Detail). */
+export type StoryAlternative = {
+  situation: string;             // "Ke senior / atasan"
+  tone: 'santai' | 'sopan' | 'netral' | 'kaget';
+  text: string;                  // kalimat Jepang
+  romaji: string;
+  meaning: string;
+  note?: string;                 // kapan dipakai / bedanya
+};
+
+/** Panduan satu kalimat cerita (papan Detail): penjelasan, pola, alternatif, budaya. */
+export type StoryGuide = {
+  explain: string;                               // penjelasan maksud kalimat
+  pattern?: { rule: string; examples: string };  // pola kalimat + contoh
+  alternatives?: StoryAlternative[];
+  culture?: { title: string; body: string }[];
+};
+
 export type StoryLine = {
   speaker: string;
   meaning: string;               // arti satu kalimat
   tokens: StoryToken[];
+  guide?: StoryGuide;            // opsional; jika kosong dipakai panduan bawaan (data/storyGuides.ts)
 };
 
 export type Story = {

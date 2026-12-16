@@ -1,7 +1,8 @@
 import { Button, JpText, Pill, Surface, Text } from '@/components/atoms';
 import { TopBar } from '@/components/molecules';
-import { DialogBox, StoryScene, WordSheet } from '@/components/organisms';
+import { DialogBox, LineDetailSheet, StoryScene, WordSheet } from '@/components/organisms';
 import { ScreenTemplate, StoryTemplate } from '@/components/templates';
+import { guideFor } from '@/data/storyGuides';
 import { useContent } from '@/hooks/useContent';
 import { useStudyTimer } from '@/hooks/useStudyTimer';
 import { newCharsOf, wordCardId } from '@/lib/cards';
@@ -22,6 +23,7 @@ export default function CeritaScreen() {
   const story = content.stories.find((s) => s.id === id);
   const [line, setLine] = useState(0);
   const [sheet, setSheet] = useState<StoryToken | null>(null);
+  const [detail, setDetail] = useState(false);
   const level = helpLevel(state);
   const newChars = useMemo(() => (story ? newCharsOf(content, story.highlightMeetingId) : new Set<string>()), [content, story]);
 
@@ -90,7 +92,6 @@ export default function CeritaScreen() {
         right={<Pill text={`Tahap ${level}`} />}
         illustrationUrl={story.illustrationUrl}
         scene={<StoryScene title={story.title} speakers={speakers} speaking={cur.speaker} />}
-        onNext={() => setLine(line + 1)}
         dialog={
           <DialogBox
             line={cur}
@@ -98,9 +99,12 @@ export default function CeritaScreen() {
             total={story.lines.length}
             helpLevel={level}
             newChars={newChars}
+            detailOpen={detail}
             onNext={() => setLine(line + 1)}
+            onPrev={() => setLine(Math.max(0, line - 1))}
             onTokenPress={setSheet}
             onSpeak={() => speakJa(cur.tokens.map((t) => t.text).join(''))}
+            onDetail={() => setDetail(true)}
           />
         }
       />
@@ -110,6 +114,15 @@ export default function CeritaScreen() {
         cardInfo={sheetCard ? `Sudah di flashcard · ulang ${formatDate(new Date(sheetCard.due))}` : undefined}
         onClose={() => setSheet(null)}
         onSpeak={speakJa}
+      />
+      <LineDetailSheet
+        visible={detail}
+        line={cur}
+        index={line}
+        total={story.lines.length}
+        guide={guideFor(story, line)}
+        newChars={newChars}
+        onClose={() => setDetail(false)}
       />
     </View>
   );
