@@ -59,6 +59,7 @@ function RootStack() {
             <Stack.Screen name="flashcard" options={{ gestureEnabled: false }} />
             <Stack.Screen name="materi/[id]" />
             <Stack.Screen name="cerita/[id]" />
+            <Stack.Screen name="latihan/[id]" options={{ gestureEnabled: false }} />
             <Stack.Screen name="simulasi" options={{ gestureEnabled: false }} />
             <Stack.Screen name="premium" options={{ presentation: 'modal' }} />
             <Stack.Screen name="pengaturan" />

@@ -173,7 +173,7 @@ export function activeDaysLast7(s: AppState, now: Date = new Date()): number {
   return lastDays(7, now).filter((k) => isActiveDay(s, k)).length;
 }
 
-// ---------- langkah berikutnya ----------
+// ---------- langkah berikutnya (kartu di Beranda) ----------
 export type NextStep =
   | { kind: 'flashcard'; plan: FlashPlan; minutes: number }
   | { kind: 'meeting'; meeting: Meeting }
@@ -300,4 +300,47 @@ export function reviewsLast7(s: AppState, now: Date = new Date()): { key: string
 export function charLevel(s: AppState, content: AppContent, char: string): CardLevel {
   const k = Object.values(content.kana).find((x) => x.char === char);
   return k ? cardLevel(s, `kana:${k.id}`) : 'none';
+}
+
+// ---------- ringkasan Progres (v4.6) ----------
+export type WeekSummary = {
+  minutes: number;      // total menit belajar 7 hari terakhir
+  activeDays: number;   // hari aktif dari 7
+  reviews: number;      // total kartu dinilai 7 hari terakhir
+};
+
+/** Ringkasan "Minggu ini" di tab Progres. */
+export function weekSummary(s: AppState, now: Date = new Date()): WeekSummary {
+  const keys = lastDays(7, now);
+  const seconds = keys.reduce((n, k) => n + (s.activity[k]?.seconds ?? 0), 0);
+  const reviews = keys.reduce((n, k) => n + (s.activity[k]?.reviews ?? 0), 0);
+  return { minutes: Math.round(seconds / 60), activeDays: activeDaysLast7(s, now), reviews };
+}
+
+export type Journey = {
+  meetingsDone: number;
+  meetingsTotal: number;
+  storiesDone: number;
+  storiesTotal: number;
+  simulations: number;
+};
+
+/** Perjalanan belajar: pertemuan, cerita, dan simulasi yang sudah dikerjakan. */
+export function journey(s: AppState, content: AppContent): Journey {
+  return {
+    meetingsDone: content.meetings.filter((m) => !!s.meetingsDone[m.id]).length,
+    meetingsTotal: content.meetings.length,
+    storiesDone: content.stories.filter((st) => !!s.storiesDone[st.id]).length,
+    storiesTotal: content.stories.length,
+    simulations: s.attempts.length,
+  };
+}
+
+/** Bagian simulasi dengan persentase benar terendah (analisis kelemahan, premium). */
+export function weakestSection(s: AppState): { name: string; correct: number; total: number } | null {
+  const last = s.attempts[0];
+  if (!last) return null;
+  const secs = last.perSection.filter((x) => x.total > 0);
+  if (secs.length === 0) return null;
+  return secs.reduce((a, b) => (b.correct / b.total < a.correct / a.total ? b : a));
 }

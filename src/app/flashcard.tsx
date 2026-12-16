@@ -144,7 +144,9 @@ export default function FlashcardScreen() {
     const hold = mode === 'comeback' && remaining > MATERIAL_HOLD_LIMIT;
 
     let title = 'Flashcard selesai!';
-    let sub = `${stats.reviewed} kartu diulang.${unlocked ? ' Materi baru hari ini sudah terbuka.' : ''}`;
+    // v4.6: sebut langkah yang benar-benar terbuka (pertemuan baru atau mini tes)
+    const nextLabel = next?.kind === 'tes' ? 'mini tes' : 'materi';
+    let sub = `${stats.reviewed} kartu diulang.${unlocked ? (next?.kind === 'tes' ? ` ${next.title} sudah terbuka.` : ' Pertemuan berikutnya sudah terbuka.') : ''}`;
     let pic = gutspose;
     if (stats.reviewed === 0) {
       title = mode === 'comeback' ? 'Cicilan hari ini sudah beres' : 'Tidak ada kartu';
@@ -161,7 +163,7 @@ export default function FlashcardScreen() {
       <ScreenTemplate
         footer={
           <>
-            {next && unlocked ? <Button title="Lanjut ke materi" onPress={() => router.replace(`/materi/${next.id}`)} /> : null}
+            {next && unlocked ? <Button title={`Lanjut ke ${nextLabel}`} onPress={() => router.replace(`/materi/${next.id}`)} /> : null}
             <Button title="Kembali ke beranda" kind={next && unlocked ? 'secondary' : 'primary'} onPress={() => router.dismissTo('/')} />
           </>
         }>

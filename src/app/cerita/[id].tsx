@@ -1,6 +1,6 @@
 import { Button, JpText, Pill, Surface, Text } from '@/components/atoms';
 import { TopBar } from '@/components/molecules';
-import { DialogBox, WordSheet } from '@/components/organisms';
+import { DialogBox, StoryScene, WordSheet } from '@/components/organisms';
 import { ScreenTemplate, StoryTemplate } from '@/components/templates';
 import { useContent } from '@/hooks/useContent';
 import { useStudyTimer } from '@/hooks/useStudyTimer';
@@ -40,7 +40,7 @@ export default function CeritaScreen() {
     return (
       <ScreenTemplate header={<TopBar title={story.title} onBack={close} />}>
         <Surface tone="warning">
-          <Text>🔒 Terbuka setelah pertemuan {m?.code ?? story.unlockAfterMeetingId} selesai.</Text>
+          <Text>🔒 Terbuka setelah pertemuan {m?.title ?? story.unlockAfterMeetingId} selesai.</Text>
         </Surface>
       </ScreenTemplate>
     );
@@ -52,7 +52,12 @@ export default function CeritaScreen() {
     return (
       <ScreenTemplate
         header={<TopBar title={`${story.title} · Part ${story.part}`} onBack={close} backIcon="close" />}
-        footer={<Button title="Selesai" onPress={() => { completeStory(story.id); router.dismissTo('/'); }} />}>
+        footer={
+          <>
+            <Button title="Lanjut ke latihan singkat" onPress={() => { completeStory(story.id); router.replace(`/latihan/${story.id}`); }} />
+            <Button title="Nanti saja, kembali ke Beranda" kind="secondary" onPress={() => { completeStory(story.id); router.dismissTo('/'); }} />
+          </>
+        }>
         <Text variant="h1" align="center" style={{ marginTop: 12 }}>Part {story.part} selesai</Text>
         <Text variant="small" tone="muted" align="center">Kata dari cerita ini:</Text>
         {wordIds.map((w) => {
@@ -73,6 +78,7 @@ export default function CeritaScreen() {
   }
 
   const cur = story.lines[line];
+  const speakers = [...new Set(story.lines.map((l) => l.speaker))].slice(0, 2);
   const sheetWord = sheet?.wordId ? content.words[sheet.wordId] : undefined;
   const sheetCard = sheet?.wordId ? state.cards[wordCardId(sheet.wordId)] : undefined;
 
@@ -83,6 +89,7 @@ export default function CeritaScreen() {
         onClose={close}
         right={<Pill text={`Tahap ${level}`} />}
         illustrationUrl={story.illustrationUrl}
+        scene={<StoryScene title={story.title} speakers={speakers} speaking={cur.speaker} />}
         onNext={() => setLine(line + 1)}
         dialog={
           <DialogBox

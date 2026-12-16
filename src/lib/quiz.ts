@@ -64,3 +64,26 @@ export function buildQuiz(content: AppContent, meeting: Meeting, rand: () => num
 
   return shuffle([...kanaQs, ...wordQs], rand).slice(0, 8);
 }
+
+/** Kuis singkat sesudah baca huruf: maks. 3 soal dari huruf/kanji pertemuan ini. */
+export function buildKanaQuiz(content: AppContent, meeting: Meeting, count = 3, rand: () => number = Math.random): QuizQuestion[] {
+  const allKana = Object.values(content.kana);
+  const romajiPool = allKana.map((k) => k.romaji);
+  const meaningPool = allKana.map((k) => k.meaning ?? '').filter(Boolean).concat(Object.values(content.words).map((w) => w.meaning));
+  const kana = meeting.kanaIds.map((id) => content.kana[id]).filter(Boolean);
+  return shuffle(kana, rand)
+    .slice(0, count)
+    .map((k) =>
+      k.script === 'kanji' && k.meaning
+        ? makeChoice('Apa artinya?', k.char, k.meaning, meaningPool, k.char, rand)
+        : makeChoice('Bacaan yang benar:', k.char, k.romaji, romajiPool, k.char, rand),
+    );
+}
+
+/** Latihan kosakata pertemuan ini: maks. 5 soal "apa artinya?". */
+export function buildWordQuiz(content: AppContent, meeting: Meeting, count = 5, rand: () => number = Math.random): QuizQuestion[] {
+  const meaningPool = Object.values(content.words).map((w) => w.meaning);
+  return shuffle(meeting.wordIds.map((id) => content.words[id]).filter(Boolean), rand)
+    .slice(0, count)
+    .map((w) => makeChoice('Apa artinya?', w.kanji ?? w.kana, w.meaning, meaningPool, w.kana, rand));
+}

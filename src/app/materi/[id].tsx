@@ -5,7 +5,7 @@ import { ScreenTemplate, SessionTemplate } from '@/components/templates';
 import { useContent } from '@/hooks/useContent';
 import { useStudyTimer } from '@/hooks/useStudyTimer';
 import { cardIdsForMeeting, findMeeting } from '@/lib/cards';
-import { buildQuiz } from '@/lib/quiz';
+import { buildKanaQuiz, buildQuiz, buildWordQuiz, type QuizQuestion } from '@/lib/quiz';
 import { speakJa } from '@/lib/speech';
 import { useApp } from '@/store/AppStore';
 import { meetingLock } from '@/store/selectors';
@@ -14,7 +14,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Image, Pressable, View } from 'react-native';
 
-type Phase = 'materi' | 'latihan' | 'selesai';
+type Phase = 'materi' | 'kuis' | 'latihan' | 'selesai';
 
 const gutspose = require('../../../assets/img/gutspose.webp');
 
@@ -26,7 +26,12 @@ export default function MateriScreen() {
   const meeting = findMeeting(content, id ?? '');
 
   const [phase, setPhase] = useState<Phase>(meeting?.kind === 'tes' ? 'latihan' : 'materi');
-  const [questions] = useState(() => (meeting ? buildQuiz(content, meeting) : []));
+  // kuis singkat (huruf) dan latihan (kosakata) dibuat sekali saat layar dibuka
+  const [kuisQs] = useState<QuizQuestion[]>(() => (meeting && meeting.kind !== 'tes' ? buildKanaQuiz(content, meeting, 3) : []));
+  const [latQs] = useState<QuizQuestion[]>(() =>
+    !meeting ? [] : meeting.kind === 'tes' ? buildQuiz(content, meeting) : buildWordQuiz(content, meeting, 5),
+  );
+  const totalQs = kuisQs.length + latQs.length;
   const [qi, setQi] = useState(0);
   const [picked, setPicked] = useState<number | null>(null);
   const [correct, setCorrect] = useState(0);
@@ -69,7 +74,15 @@ export default function MateriScreen() {
         progress={kana.length ? (focus + 1) / kana.length : 1}
         footer={
           lastKana || kana.length === 0 ? (
-            <Button title="Lanjut ke latihan" onPress={() => setPhase('latihan')} />
+            <Button
+              title={kuisQs.length > 0 ? `Lanjut ke kuis singkat (${kuisQs.length} soal)` : 'Lanjut ke latihan'}
+              onPress={() => {
+                if (kuisQs.length > 0) return setPhase('kuis');
+                if (latQs.length > 0) return setPhase('latihan');
+                completeMeeting(meeting.id); // pertemuan tanpa soal: langsung selesai
+                setPhase('selesai');
+              }}
+            />
           ) : (
             <Button title="Lanjut" onPress={() => { setFocus(focus + 1); speakJa(kana[focus + 1].char); }} />
           )
@@ -131,13 +144,18 @@ export default function MateriScreen() {
     );
   }
 
-  // ----- latihan / mini tes -----
-  if (phase === 'latihan' && questions.length > 0) {
+  // ----- kuis singkat / latihan kosakata / mini tes -----
+  const questions = phase === 'kuis' ? kuisQs : latQs;
+  if ((phase === 'kuis' || phase === 'latihan') && questions.length > 0) {
     const q = questions[qi];
     const answered = picked !== null;
     const last = qi + 1 >= questions.length;
     const next = () => {
-      if (last) {
+      if (last && phase === 'kuis' && latQs.length > 0) {
+        setPhase('latihan');
+        setQi(0);
+        setPicked(null);
+      } else if (last) {
         completeMeeting(meeting.id);
         setPhase('selesai');
       } else {
@@ -147,7 +165,7 @@ export default function MateriScreen() {
     };
     return (
       <SessionTemplate
-        title={meeting.kind === 'tes' ? meeting.title : 'Latihan'}
+        title={meeting.kind === 'tes' ? meeting.title : phase === 'kuis' ? `Kuis singkat · ${kuisQs.length} soal` : 'Latihan kosakata'}
         onClose={close}
         progress={qi / questions.length}
         right={
@@ -155,7 +173,7 @@ export default function MateriScreen() {
             <Text variant="small" color="#FFFFFF" style={{ fontSize: 11.5, lineHeight: 15, fontWeight: '800' }}>{qi + 1}/{questions.length}</Text>
           </View>
         }
-        footer={answered ? <Button title={last ? 'Selesai' : 'Lanjut'} onPress={next} /> : undefined}>
+        footer={answered ? <Button title={last ? (phase === 'kuis' && latQs.length > 0 ? 'Lanjut ke latihan kosakata' : 'Selesai') : 'Lanjut'} onPress={next} /> : undefined}>
         <QuestionCard
           prompt={q.prompt}
           textJp={q.textJp}
@@ -185,7 +203,7 @@ export default function MateriScreen() {
         <Text variant="h1" align="center">{meeting.kind === 'tes' ? 'Mini tes selesai' : 'Pertemuan selesai!'}</Text>
       </View>
       <View style={{ flexDirection: 'row', gap: 10 }}>
-        <StatTile value={`${correct}/${questions.length}`} label="benar" tone="green" />
+        <StatTile value={`${correct}/${totalQs}`} label="benar" tone="green" />
         {newCards > 0 && !wasDone ? <StatTile value={`+${newCards}`} label="kartu baru" /> : null}
       </View>
       {newCards > 0 && !wasDone ? (

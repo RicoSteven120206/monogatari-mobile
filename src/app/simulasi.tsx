@@ -37,6 +37,8 @@ export default function SimulasiScreen() {
   const [qi, setQi] = useState(0);
   const [secondsLeft, setSecondsLeft] = useState(() => (set ? set.minutes * 60 : 0));
   const [result, setResult] = useState<AttemptResult | null>(null);
+  const [started, setStarted] = useState(false);
+  const [choice, setChoice] = useState<number | null>(null); // pilihan yang belum ditekan "Jawab"
   const submitted = useRef(false);
   const answersRef = useRef(answers);
   answersRef.current = answers;
@@ -53,14 +55,14 @@ export default function SimulasiScreen() {
 
   // hitung mundur
   useEffect(() => {
-    if (!set || result || !allowed) return;
+    if (!set || result || !allowed || !started) return;
     if (secondsLeft <= 0) {
       submit();
       return;
     }
     const t = setTimeout(() => setSecondsLeft((s) => s - 1), 1000);
     return () => clearTimeout(t);
-  }, [set, secondsLeft, result, allowed, submit]);
+  }, [set, secondsLeft, result, allowed, started, submit]);
 
   if (!set) {
     return (
@@ -95,8 +97,62 @@ export default function SimulasiScreen() {
     );
   }
 
+  // ----- pengantar -----
+  if (!started) {
+    const perSection = set.sections.map((name, i) => ({ name, n: set.questions.filter((x) => x.section === i).length }));
+    return (
+      <ScreenTemplate
+        header={<TopBar title="Simulasi" onBack={close} />}
+        footer={
+          <Button
+            title="Mulai simulasi"
+            onPress={() => {
+              setStarted(true);
+              setChoice(answers[0] ?? null);
+            }}
+          />
+        }>
+        <Text variant="h1">{set.title}</Text>
+        <Text tone="muted">
+          {set.questions.length} soal · {set.minutes} menit · tanpa romaji dan arti, seperti ujian sungguhan.
+        </Text>
+        <Surface gap={10}>
+          <Text variant="label">{set.sections.length} BAGIAN</Text>
+          {perSection.map((x, i) => (
+            <View key={x.name} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <View style={{ width: 28, height: 28, borderRadius: 8, backgroundColor: colors.redSoft, alignItems: 'center', justifyContent: 'center' }}>
+                <Text variant="bodyBold" tone="red">{i + 1}</Text>
+              </View>
+              <Text style={{ flex: 1 }}>{x.name}</Text>
+              <Text variant="small" tone="muted">{x.n} soal</Text>
+            </View>
+          ))}
+        </Surface>
+        <Surface tone="warning" gap={4}>
+          <Text variant="small">• Pilih jawaban, lalu tekan <Text variant="small" style={{ fontWeight: '800' }}>Jawab</Text>.</Text>
+          <Text variant="small">• Soal boleh dilewati dan dibuka lagi sebelum dikumpulkan.</Text>
+          <Text variant="small">• Waktu habis → jawaban otomatis dikumpulkan.</Text>
+          <Text variant="small">• Soal mendengar: tekan Putar audio (boleh diulang).</Text>
+        </Surface>
+        {!state.profile.premium ? (
+          <Text variant="small" tone="faint" align="center">Simulasi gratis 1 kali. Jatah terpakai setelah jawaban dikumpulkan.</Text>
+        ) : null}
+      </ScreenTemplate>
+    );
+  }
+
   // ----- soal -----
   const q = set.questions[qi];
+  const goTo = (i: number) => {
+    setQi(i);
+    setChoice(answers[i] ?? null);
+  };
+  const pendingAnswer = choice !== null && choice !== answers[qi];
+  const answer = () => {
+    if (choice === null) return;
+    setAnswers((a) => a.map((v, j) => (j === qi ? choice : v)));
+    if (qi + 1 < set.questions.length) goTo(qi + 1);
+  };
   const mm = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
   const ss = String(secondsLeft % 60).padStart(2, '0');
   const unanswered = answers.filter((a) => a === null).length;
@@ -122,11 +178,13 @@ export default function SimulasiScreen() {
       }
       footer={
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Button title="‹ Sebelumnya" kind="secondary" style={{ flex: 1 }} disabled={qi === 0} onPress={() => setQi(qi - 1)} />
-          {last ? (
+          <Button title="‹ Sebelumnya" kind="secondary" style={{ flex: 1 }} disabled={qi === 0} onPress={() => goTo(qi - 1)} />
+          {pendingAnswer ? (
+            <Button title="Jawab" style={{ flex: 1 }} onPress={answer} />
+          ) : last ? (
             <Button title="Kumpulkan" kind="dark" style={{ flex: 1 }} onPress={() => confirmSubmit(unanswered, submit)} />
           ) : (
-            <Button title="Berikutnya ›" style={{ flex: 1 }} onPress={() => setQi(qi + 1)} />
+            <Button title={answers[qi] === null ? 'Lewati ›' : 'Berikutnya ›'} kind={answers[qi] === null ? 'secondary' : 'primary'} style={{ flex: 1 }} onPress={() => goTo(qi + 1)} />
           )}
         </View>
       }>
@@ -138,8 +196,8 @@ export default function SimulasiScreen() {
         textJp={q.textJp}
         audioText={q.audioText}
         options={q.options}
-        selected={answers[qi]}
-        onSelect={(i) => setAnswers((a) => a.map((v, j) => (j === qi ? i : v)))}
+        selected={choice}
+        onSelect={setChoice}
         onPlayAudio={q.audioText ? () => speakJa(q.audioText!) : undefined}
       />
     </SessionTemplate>

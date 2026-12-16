@@ -10,16 +10,19 @@ export type StoryTemplateProps = {
   onClose: () => void;
   right?: ReactNode;
   illustrationUrl?: string;
+  scene?: ReactNode;       // v4.6: ilustrasi bawaan (StoryScene) jika illustrationUrl kosong
   onNext: () => void;
   dialog: ReactNode;       // biasanya <DialogBox />
 };
 
-export function StoryTemplate({ title, onClose, right, illustrationUrl, onNext, dialog }: StoryTemplateProps) {
+export function StoryTemplate({ title, onClose, right, illustrationUrl, scene, onNext, dialog }: StoryTemplateProps) {
   return (
     <ScreenTemplate scroll={false} gap={0} header={<TopBar title={title} onBack={onClose} backIcon="close" right={right} />}>
       <Pressable style={styles.stage} onPress={onNext} accessibilityRole="button" accessibilityLabel="Dialog berikutnya">
         {illustrationUrl ? (
           <Image source={{ uri: illustrationUrl }} style={styles.image} resizeMode="contain" accessibilityIgnoresInvertColors />
+        ) : scene ? (
+          scene
         ) : (
           <View style={styles.placeholder}>
             <Text variant="small" tone="muted">latar + tokoh</Text>

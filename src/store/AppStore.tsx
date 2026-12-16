@@ -291,8 +291,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const mergeRemoteProgress = useCallback((remote: SyncedProgress) => {
     setState((s) => {
       const merged = mergeProgress({ cards: s.cards, meetingsDone: s.meetingsDone, storiesDone: s.storiesDone }, remote);
+      // v4.6: progres dari server berhasil diambil = sudah tersinkron (dulu tidak dicatat)
+      const sync = { lastSyncedAt: new Date().toISOString(), lastError: null };
       // pertemuan selesai dari server → buat kartu yang belum pernah diulang
-      return withMissingCards({ ...s, ...merged }, contentRef.current);
+      return withMissingCards({ ...s, ...merged, sync }, contentRef.current);
     });
   }, []);
 

@@ -1,5 +1,6 @@
 export { Button, type ButtonKind, type ButtonProps } from './Button';
 export { Chip, type ChipProps } from './Chip';
+export { FluentEmoji, type FluentEmojiProps } from './FluentEmoji';
 export { Icon, type IconName, type IconProps } from './Icon';
 export { JpText, type JpTextProps } from './JpText';
 export { Pill, type PillProps, type PillTone } from './Pill';
