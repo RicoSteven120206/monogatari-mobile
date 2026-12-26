@@ -1,6 +1,7 @@
 import { ENV } from '@/config/env';
 import { BUNDLED_CONTENT } from '@/data/content';
 import type { AppContent } from '@/types/content';
+import { BACKEND_FEATURES } from '../api/backendV1';
 import { api } from '../api/endpoints';
 import { ApiError, userMessage } from '../api/errors';
 import { loadCachedContent, saveCachedContent } from './contentCache';
@@ -22,6 +23,8 @@ export type RefreshResult =
 /** Cek dan unduh konten terbaru. Tidak pernah melempar error. */
 export async function refreshContent(currentVersion: number): Promise<RefreshResult> {
   if (ENV.offlineOnly) return { status: 'offline' };
+  // backend tim belum punya endpoint konten sekaligus → pakai konten bawaan / cache
+  if (!BACKEND_FEATURES.contentBundle) return { status: 'up_to_date' };
   try {
     const { version } = await api.contentVersion();
     if (version <= currentVersion) return { status: 'up_to_date' };

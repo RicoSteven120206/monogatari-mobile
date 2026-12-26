@@ -1,3 +1,14 @@
+// LAYAR FLASHCARD (sesi FSRS) — aturan prototype v0.3.
+// - antrean dibuat SEKALI saat layar dibuka (lihat sessionQueue di selectors.ts):
+//     hari normal  : semua jatuh tempo, minimal 15 (ditambah "ulang lebih awal")
+//     mode kembali : maksimal 30 kartu, sisanya dicicil besok
+//     urutan       : Lupa → Sulit → Bisa → Mudah
+// - kartu "Lupa" diulang sekali lagi di akhir sesi (tidak menambah jatah 30)
+// - sesi habis → finishFlashcard(): flashcard hari ini selesai, streak jalan
+// - web: Spasi = balik kartu, 1–4 = nilai
+// - pertama kali: tutorial singkat tombol penilaian
+// - v4.8: layar selesai menjelaskan apa yang diselesaikan (sebaran nilai) + posisi di sesi hari ini
+
 import { Button, Text } from '@/components/atoms';
 import { GRADE_VIVID } from '@/components/molecules/RateButton';
 import { DoneList, FinishHeader, FlashCard, RatingBar, SessionTracker, StampCard } from '@/components/organisms';
@@ -10,7 +21,7 @@ import { previewIntervals, Rating, type Grade } from '@/lib/fsrs';
 import { speakJa } from '@/lib/speech';
 import { useApp } from '@/store/AppStore';
 import { streakStamp, todaySession } from '@/store/progressSelectors';
-import { dueCardIds, helpLevel, meetingLock, nextMeeting, sessionQueue } from '@/store/selectors';
+import { dueCardIds, helpLevel, isPremium, meetingLock, nextMeeting, sessionQueue } from '@/store/selectors';
 import { colors, fonts, space } from '@/theme/index';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -67,8 +78,9 @@ export default function FlashcardScreen() {
   }, [finished, stats.reviewed, finishFlashcard]);
 
   const intervals = useMemo(
-    () => (card ? previewIntervals(card, { premium: state.profile.premium, examDate: state.profile.examDate }) : null),
-    [card, state.profile.premium, state.profile.examDate],
+    () => (card ? previewIntervals(card, { premium: isPremium(state), examDate: state.profile.examDate }) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [card, state.profile.premium, state.entitlements.localPremiumUntil, state.profile.examDate],
   );
 
   const flip = () => {

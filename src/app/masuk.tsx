@@ -1,3 +1,6 @@
+// LAYAR MASUK / BUAT AKUN — tampilan mengikuti monogatari_2.apk ("Simpan progresmu").
+// Setelah berhasil: profil & progres dari server digabung, lalu kembali ke layar sebelumnya.
+
 import { Button, Surface, Text } from '@/components/atoms';
 import { TopBar } from '@/components/molecules';
 import { ScreenTemplate } from '@/components/templates';
@@ -15,18 +18,25 @@ type Mode = 'login' | 'register';
 
 export default function MasukScreen() {
   const auth = useAuth();
-  const { state } = useApp();
-  const params = useLocalSearchParams<{ mode?: string }>();
+  const { state, offerTrial } = useApp();
+  const params = useLocalSearchParams<{ mode?: string; next?: string }>();
+  const fromOnboarding = params.next === 'onb';
   const [mode, setMode] = useState<Mode>(params.mode === 'daftar' ? 'register' : 'login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
 
-  const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
+  // dari sambutan onboarding: lanjut ke pilih target (alur APK); selain itu kembali ke layar sebelumnya
+  const close = () => {
+    if (fromOnboarding) return router.replace({ pathname: '/onboarding', params: { step: 'target' } });
+    return router.canGoBack() ? router.back() : router.replace('/');
+  };
 
   const submit = async () => {
     const ok = mode === 'login' ? await auth.login(email, password) : await auth.register(name, email, password);
+    // v6: akun baru berhasil dibuat → pop up free trial 7 hari tampil di Beranda
+    if (ok && mode === 'register') offerTrial();
     if (ok) close();
   };
 
@@ -42,7 +52,7 @@ export default function MasukScreen() {
   };
 
   return (
-    <ScreenTemplate header={<TopBar title={register ? 'Buat akun' : 'Masuk'} onBack={close} />}>
+    <ScreenTemplate header={<TopBar title={register ? 'Buat akun' : 'Masuk'} onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))} />}>
       <View style={styles.hero}>
         <Image source={studyWoman} style={styles.pic} resizeMode="contain" accessibilityIgnoresInvertColors />
         <View style={{ flex: 1, gap: 2 }}>

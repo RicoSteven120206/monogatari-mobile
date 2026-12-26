@@ -1,16 +1,29 @@
+// LAYAR PENGATURAN (dibuka dari ⚙ di Beranda) — tampilan mengikuti monogatari_2.apk:
+// AKUN · LANGGANAN · PROFIL (target ujian, tanggal ujian, target harian) ·
+// TAHAP BANTUAN · DATA · TENTANG.
+// Isinya sama dengan layar Profil versi sebelumnya; hanya tampilannya yang berubah.
+// Versi DEMO (EXPO_PUBLIC_DEMO=true) punya bagian tambahan ALAT DEMO: info build, cek OTA update,
+// premium mode uji, dan reset data. Di versi production bagian ini tidak ada.
+// v5: bagian SERVER → layar "Tes koneksi backend" (muncul jika server dipakai, atau di versi demo).
+// v5.5: bagian SUARA → layar "Suara Jepang" (pilih suara Jepang di HP & kecepatan).
+// v6: target hanya JFT-Basic · kolom Asal LPK · status Premium/trial dari isPremium ·
+//     Alat demo: isi ulang energi.
+
 import { Button, Chip, Surface, Text } from '@/components/atoms';
 import { TopBar } from '@/components/molecules';
 import { SyncStatusCard } from '@/components/organisms';
 import { ScreenTemplate } from '@/components/templates';
 import { ENV } from '@/config/env';
+import { PREMIUM_PLANS, rupiah } from '@/config/pricing';
 import { useAuth } from '@/hooks/useAuth';
 import { useContent } from '@/hooks/useContent';
 import { useSync } from '@/hooks/useSync';
 import { useToast } from '@/hooks/useToast';
 import { appInfo, checkUpdateNow } from '@/lib/appInfo';
 import { formatTanggal, isValidDayKey } from '@/lib/date';
+import { SPEEDS, useJapaneseVoices } from '@/lib/speech';
 import { useApp } from '@/store/AppStore';
-import { helpLevel } from '@/store/selectors';
+import { energyLeft, energyMax, helpLevel, isPremium, onTrial, premiumUntil } from '@/store/selectors';
 import type { DailyMinutes, HelpLevel } from '@/store/types';
 import { colors, fonts, radius, space } from '@/theme/index';
 import { router } from 'expo-router';
@@ -39,15 +52,21 @@ const HELP_OPTIONS: { value: 'auto' | HelpLevel; label: string }[] = [
 ];
 
 export default function PengaturanScreen() {
-  const { state, updateProfile, resetAll } = useApp();
+  const { state, updateProfile, resetAll, refillEnergy } = useApp();
   const { content } = useContent();
   const sync = useSync();
   const auth = useAuth();
   const toast = useToast();
   const { profile } = state;
   const [examDate, setExamDate] = useState(profile.examDate ?? '');
+  const [lpk, setLpk] = useState(profile.lpk ?? '');
+  const premium = isPremium(state);
+  const trialing = onTrial(state);
+  const until = premiumUntil(state);
+  const energy = energyLeft(state);
   const [checking, setChecking] = useState(false);
   const info = appInfo();
+  const jaVoice = useJapaneseVoices();
   const dateOk = examDate === '' || isValidDayKey(examDate);
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
@@ -98,13 +117,13 @@ export default function PengaturanScreen() {
         accessibilityRole="button"
         style={({ pressed }) => [styles.linkCard, pressed && { transform: [{ scale: 0.985 }] }]}>
         <View style={{ flex: 1, gap: 2 }}>
-          <Text variant="bodyBold">{profile.premium ? '✨ Premium aktif' : 'Gratis'}</Text>
+          <Text variant="bodyBold">{premium ? (trialing ? '✨ Trial Premium aktif' : '✨ Premium aktif') : 'Gratis'}</Text>
           <Text variant="small" tone="muted">
-            {profile.premium
-              ? profile.premiumUntil
-                ? `Sampai ${formatTanggal(profile.premiumUntil.slice(0, 10))}`
-                : 'Simulasi tanpa batas & pembahasan'
-              : 'Buka simulasi tanpa batas, pembahasan, dan analisis'}
+            {premium
+              ? until
+                ? `Sampai ${formatTanggal(until.slice(0, 10))} · energi tanpa batas`
+                : 'Energi tanpa batas & semua Simulasi Tes'
+              : `⚡ ${Number.isFinite(energy) ? energy : 0}/${energyMax(state)} energi hari ini · Premium mulai ${rupiah(PREMIUM_PLANS[0].price)}/bln`}
           </Text>
         </View>
         <Text variant="h3" tone="faint">›</Text>
@@ -114,10 +133,23 @@ export default function PengaturanScreen() {
       <Surface gap={8}>
         <Text variant="small" tone="muted">Target</Text>
         <View style={styles.chips}>
-          <Chip label="JFT-Basic" selected={profile.exam === 'JFT'} onPress={() => updateProfile({ exam: 'JFT' })} />
-          <Chip label="JLPT N4" selected={profile.exam === 'N4'} onPress={() => updateProfile({ exam: 'N4' })} />
+          <Chip label="JFT-Basic" selected onPress={() => updateProfile({ exam: 'JFT' })} />
         </View>
-        <Text variant="small" tone="faint">Simulasi dan penilaiannya mengikuti target ini.</Text>
+        <Text variant="small" tone="faint">Materi dan Simulasi Tes disiapkan untuk JFT-Basic.</Text>
+
+        <Text variant="small" tone="muted" style={styles.mt}>Asal LPK (opsional)</Text>
+        <TextInput
+          value={lpk}
+          onChangeText={setLpk}
+          onEndEditing={() => updateProfile({ lpk: lpk.trim() ? lpk.trim() : null })}
+          onBlur={() => updateProfile({ lpk: lpk.trim() ? lpk.trim() : null })}
+          placeholder="Contoh: LPK Sakura Bandung"
+          placeholderTextColor={colors.placeholder}
+          maxLength={80}
+          autoCapitalize="words"
+          accessibilityLabel="Asal LPK, opsional"
+          style={styles.input}
+        />
 
         <Text variant="small" tone="muted" style={styles.mt}>Tanggal ujian</Text>
         <TextInput
@@ -165,6 +197,42 @@ export default function PengaturanScreen() {
         <Text variant="small" tone="muted">Data tersimpan di akunmu. Untuk menghapus data di HP ini, pilih Keluar di bagian Akun.</Text>
       )}
 
+      <Text variant="label" style={styles.ch}>SUARA</Text>
+      <Pressable
+        onPress={() => router.push('/audio-tes')}
+        accessibilityRole="button"
+        style={({ pressed }) => [styles.linkCard, pressed && { transform: [{ scale: 0.985 }] }]}>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text variant="bodyBold">🔊 Suara Jepang</Text>
+          <Text variant="small" tone={jaVoice.loading || jaVoice.active ? 'muted' : 'danger'}>
+            {jaVoice.loading
+              ? 'Memeriksa suara HP…'
+              : jaVoice.active
+                ? `${jaVoice.settings.voiceId ? jaVoice.active.name : `Otomatis · ${jaVoice.active.name}`} · ${SPEEDS[jaVoice.settings.speed].label}`
+                : 'Belum ada suara Jepang — ketuk untuk memasang'}
+          </Text>
+        </View>
+        <Text variant="h3" tone="faint">›</Text>
+      </Pressable>
+
+      {!ENV.offlineOnly || ENV.demo ? (
+        <>
+          <Text variant="label" style={styles.ch}>SERVER</Text>
+          <Pressable
+            onPress={() => router.push('/backend-tes')}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.linkCard, pressed && { transform: [{ scale: 0.985 }] }]}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text variant="bodyBold">🔌 Tes koneksi backend</Text>
+              <Text variant="small" tone="muted">
+                {ENV.offlineOnly ? 'Mode offline: server tidak dipanggil' : ENV.apiUrl}
+              </Text>
+            </View>
+            <Text variant="h3" tone="faint">›</Text>
+          </Pressable>
+        </>
+      ) : null}
+
       {ENV.demo ? (
         <>
           <Text variant="label" style={styles.ch}>ALAT DEMO</Text>
@@ -174,13 +242,21 @@ export default function PengaturanScreen() {
               {'\n'}Kanal: {info.channel} · Sumber: {info.source}
             </Text>
             <Text variant="small">
-              {ENV.skipWait ? '⏩ Lewati waktu tunggu: AKTIF. Pertemuan berikutnya langsung terbuka, tanpa wajib flashcard dulu dan tanpa batas 2 pertemuan per hari.' : 'Aturan waktu belajar aktif seperti versi production.'}
+              {ENV.skipWait ? '⏩ Mode demo: penahanan "mode kembali" dilewati. Flashcard tetap wajib dulu dan energi tetap berlaku; isi ulang energi dengan tombol di bawah.' : 'Aturan waktu belajar aktif seperti versi production.'}
             </Text>
             <Text variant="small" tone="muted">
               Update OTA diunduh otomatis saat aplikasi dibuka dan dipakai saat dibuka berikutnya. Tekan tombol di bawah untuk langsung
               memakai versi terbaru.
             </Text>
             <Button title="Cek update sekarang" kind="secondary" loading={checking} onPress={() => void checkUpdate()} />
+            <Button
+              title={`Isi ulang energi +2 (sekarang ${Number.isFinite(energy) ? energy : '∞'})`}
+              kind="secondary"
+              onPress={() => {
+                refillEnergy(2);
+                toast('Energi +2 untuk hari ini');
+              }}
+            />
             <Button
               title={profile.premium ? 'Matikan premium (mode uji)' : 'Aktifkan premium (mode uji)'}
               kind="secondary"

@@ -1,46 +1,110 @@
-import { Button, JpText, Surface, Text } from '@/components/atoms';
+// LAYAR MATERI DASAR — langkah 1 dari satu pertemuan (v6.1):
+//   1. MATERI DASAR (layar ini): huruf/kanji baru satu per satu + KOSAKATA per huruf
+//      (ketuk あ → kosakata berawalan あ; ketuk い → berawalan い; masing-masing 🔊 suara)
+//      Fase Lanjut (A1–A2) juga menampilkan POLA KALIMAT dengan contoh yang bisa didengar.
+//   2. CERITA  → app/cerita/[id].tsx?m=<pertemuan>
+//   3. LATIHAN → app/latihan/[id].tsx?pertemuan=1 (huruf + kosakata + soal cerita),
+//      di akhir latihan pertemuan dicatat selesai & kartu baru masuk flashcard.
+//   Pertemuan tanpa cerita: materi dasar → latihan.
+// MINI TES (t1/t2/t3) tetap dikerjakan di layar ini: langsung soal → selesai.
+// v6: energi (sekarang di-hold, lihat ENERGY_ENABLED) · "Contoh kata" diganti KOSAKATA per huruf.
+
+import { Button, Icon, JpText, Surface, Text } from '@/components/atoms';
 import { StatTile, TopBar } from '@/components/molecules';
-import { DoneList, DoneSeal, FinishHeader, QuestionCard, SessionTracker, StampCard, scoreTone, type DoneItem } from '@/components/organisms';
+import { DoneList, DoneSeal, EnergyGate, FinishHeader, QuestionCard, scoreTone, SessionTracker, StampCard } from '@/components/organisms';
 import { ScreenTemplate, SessionTemplate } from '@/components/templates';
+import { ENV } from '@/config/env';
 import { useContent } from '@/hooks/useContent';
 import { useStudyTimer } from '@/hooks/useStudyTimer';
-import { cardIdsForMeeting, findMeeting } from '@/lib/cards';
-import { buildKanaQuiz, buildQuiz, buildWordQuiz, type QuizQuestion } from '@/lib/quiz';
+import { findMeeting } from '@/lib/cards';
+import { otherMeetingWords, vocabForKana, type KanaVocabItem } from '@/lib/kanaVocab';
+import { buildQuiz, type QuizQuestion } from '@/lib/quiz';
 import { speakJa } from '@/lib/speech';
 import { useApp } from '@/store/AppStore';
-import { firstMeetingStamp, meetingLabel, todaySession } from '@/store/progressSelectors';
-import { meetingLock } from '@/store/selectors';
-import { colors, radius } from '@/theme/index';
+import { firstMeetingStamp, todaySession } from '@/store/progressSelectors';
+import {
+  energyLeft,
+  energyMax,
+  firstFlashcardReady,
+  flashcardOwed,
+  flashStatus,
+  isFirstDayFlow,
+  isPremium,
+  lockedByEnergy,
+  meetingLock,
+  needsUnlock,
+  storyForMeeting,
+} from '@/store/selectors';
+import { colors, fonts, radius } from '@/theme/index';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
 
-type Phase = 'materi' | 'kuis' | 'latihan' | 'selesai';
+type Phase = 'materi' | 'tes' | 'selesai';
 
+/** Satu baris kosakata dengan tombol 🔊. */
+function VocabRow({ v }: { v: KanaVocabItem }) {
+  return (
+    <Pressable
+      onPress={() => speakJa(v.reading)}
+      accessibilityRole="button"
+      accessibilityLabel={`${v.text}, ${v.romaji}, ${v.meaning}. Ketuk untuk dengar`}
+      style={({ pressed }) => [styles.vocab, pressed && { opacity: 0.7 }]}>
+      <View style={{ flex: 1 }}>
+        <View style={styles.vocabTop}>
+          <JpText size={20}>{v.text}</JpText>
+          {v.isCard ? (
+            <View style={styles.newTag}>
+              <Text variant="small" tone="red" style={styles.newTagText}>kartu baru</Text>
+            </View>
+          ) : null}
+        </View>
+        <Text variant="small" tone="muted">{v.romaji} · {v.meaning}</Text>
+      </View>
+      <View style={styles.spk}>
+        <Icon name="volume-high" size={18} color={colors.red} />
+      </View>
+    </Pressable>
+  );
+}
 
 export default function MateriScreen() {
   useStudyTimer();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { state, completeMeeting } = useApp();
+  const { state, completeMeeting, unlockMeeting, refillEnergy, markBasics } = useApp();
   const { content } = useContent();
   const meeting = findMeeting(content, id ?? '');
 
-  const [phase, setPhase] = useState<Phase>(meeting?.kind === 'tes' ? 'latihan' : 'materi');
-  // kuis singkat (huruf) dan latihan (kosakata) dibuat sekali saat layar dibuka
-  const [kuisQs] = useState<QuizQuestion[]>(() => (meeting && meeting.kind !== 'tes' ? buildKanaQuiz(content, meeting, 3) : []));
-  const [latQs] = useState<QuizQuestion[]>(() =>
-    !meeting ? [] : meeting.kind === 'tes' ? buildQuiz(content, meeting) : buildWordQuiz(content, meeting, 5),
-  );
-  const totalQs = kuisQs.length + latQs.length;
+  const [phase, setPhase] = useState<Phase>(meeting?.kind === 'tes' ? 'tes' : 'materi');
+  // soal mini tes dibuat sekali saat layar dibuka
+  const [tesQs] = useState<QuizQuestion[]>(() => (meeting?.kind === 'tes' ? buildQuiz(content, meeting) : []));
   const [qi, setQi] = useState(0);
   const [picked, setPicked] = useState<number | null>(null);
-  const [kuisCorrect, setKuisCorrect] = useState(0);
-  const [latCorrect, setLatCorrect] = useState(0);
-  const correct = kuisCorrect + latCorrect;
+  const [correct, setCorrect] = useState(0);
   const [focus, setFocus] = useState(0);
   const [wasDone] = useState(() => !!(meeting && state.meetingsDone[meeting.id]));
 
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
+
+  // ----- energi (di-hold: needsUnlock selalu false selama ENERGY_ENABLED = false) -----
+  const premium = isPremium(state);
+  const lock = meeting ? meetingLock(state, content, meeting) : ({ locked: false } as const);
+  const mustUnlock = !!meeting && needsUnlock(state, meeting);
+  useEffect(() => {
+    if (meeting && mustUnlock && premium && !lock.locked) unlockMeeting(meeting.id, false);
+  }, [meeting, mustUnlock, premium, lock.locked, unlockMeeting]);
+
+  // mini tes tanpa soal (konten belum lengkap) langsung dicatat selesai
+  useEffect(() => {
+    if (meeting?.kind === 'tes' && tesQs.length === 0 && !lock.locked) completeMeeting(meeting.id);
+  }, [meeting, tesQs.length, lock.locked, completeMeeting]);
+
+  // huruf pertama langsung dibacakan
+  useEffect(() => {
+    const first = meeting?.kanaIds[0] ? content.kana[meeting.kanaIds[0]] : undefined;
+    if (phase === 'materi' && first && !lock.locked) speakJa(first.char);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (!meeting) {
     return (
@@ -50,48 +114,74 @@ export default function MateriScreen() {
     );
   }
 
-  const lock = meetingLock(state, content, meeting);
-  if (lock.locked && phase !== 'selesai') {
+  const energyLock = lockedByEnergy(state, content, meeting);
+  if (lock.locked && !energyLock && phase !== 'selesai') {
+    // tombol menuju langkah yang membuka kunci (flashcard dulu)
+    const fc = flashStatus(state, content);
+    const needFlash = flashcardOwed(state, content) || (!isFirstDayFlow(state) && fc.kind === 'todo');
+    const firstFlash = firstFlashcardReady(state, content);
     return (
       <ScreenTemplate header={<TopBar title={`${meeting.code} · ${meeting.title}`} onBack={close} />}>
         <Surface tone="warning">
           <Text variant="h3">🔒 Belum terbuka</Text>
           <Text variant="small" tone="muted">{lock.reason}.</Text>
         </Surface>
+        {firstFlash ? <Button title="Kenalan dengan flashcard" onPress={() => router.replace('/flashcard')} /> : null}
+        {needFlash ? <Button title="Mulai flashcard" onPress={() => router.replace('/flashcard')} /> : null}
         <Button title="Kembali" kind="secondary" onPress={close} />
       </ScreenTemplate>
     );
   }
 
-  // ----- materi -----
+  // pertemuan baru: buka dengan 1 energi (hanya jika energi aktif)
+  if ((energyLock || (mustUnlock && !premium)) && phase !== 'selesai') {
+    return (
+      <ScreenTemplate header={<TopBar title={`${meeting.code} · ${meeting.title}`} onBack={close} />}>
+        <EnergyGate
+          title={`Buka ${meeting.title}`}
+          subtitle={`${meeting.kanaIds.length} huruf baru${meeting.wordIds.length ? ` · ${meeting.wordIds.length} kosakata` : ''}`}
+          left={energyLeft(state)}
+          max={energyMax(state)}
+          onOpen={() => unlockMeeting(meeting.id, true)}
+          onPremium={() => router.push('/premium')}
+          onBack={close}
+          onDemoRefill={ENV.demo ? () => refillEnergy(2) : undefined}
+        />
+      </ScreenTemplate>
+    );
+  }
+
+  // ----- 1. materi dasar -----
   if (phase === 'materi') {
     const kana = meeting.kanaIds.map((k) => content.kana[k]).filter(Boolean);
     const k = kana[focus];
-    const lastKana = focus >= kana.length - 1;
-    const script = k ? (k.script === 'kanji' ? 'kanji' : k.script) : '';
+    const lastKana = kana.length === 0 || focus >= kana.length - 1;
+    const isKanji = k?.script === 'kanji';
+    const story = storyForMeeting(content, meeting.id);
+    const vocab = k ? vocabForKana(content, meeting, k.char) : [];
+    const others = otherMeetingWords(content, meeting);
+
+    const goNext = () => {
+      markBasics(meeting.id);
+      if (story) router.replace({ pathname: '/cerita/[id]', params: { id: story.id, m: meeting.id } });
+      else router.replace({ pathname: '/latihan/[id]', params: { id: meeting.id, pertemuan: '1' } });
+    };
+
     return (
       <SessionTemplate
-        title={`Baca materi · ${script} · ${script === 'kanji' ? 'kanji' : 'huruf'} ${focus + 1} dari ${kana.length}`}
+        title={`Materi dasar${meeting.level ? ` · ${meeting.level}` : ''} · ${isKanji ? 'kanji' : 'huruf'} ${Math.min(focus + 1, kana.length)} dari ${kana.length}`}
         onClose={close}
         progress={kana.length ? (focus + 1) / kana.length : 1}
         footer={
-          lastKana || kana.length === 0 ? (
-            <Button
-              title={kuisQs.length > 0 ? `Lanjut ke kuis singkat (${kuisQs.length} soal)` : 'Lanjut ke latihan'}
-              onPress={() => {
-                if (kuisQs.length > 0) return setPhase('kuis');
-                if (latQs.length > 0) return setPhase('latihan');
-                completeMeeting(meeting.id); // pertemuan tanpa soal: langsung selesai
-                setPhase('selesai');
-              }}
-            />
+          lastKana ? (
+            <Button title={story ? `Lanjut ke cerita: ${story.title} ›` : 'Lanjut ke latihan ›'} onPress={goNext} />
           ) : (
             <Button title="Lanjut" onPress={() => { setFocus(focus + 1); speakJa(kana[focus + 1].char); }} />
           )
         }>
         {k ? (
           <Pressable onPress={() => speakJa(k.char)} accessibilityRole="button" accessibilityLabel={`${k.char}, ${k.romaji}. Ketuk untuk dengar`}>
-            <Surface style={{ alignItems: 'center', paddingVertical: 26, borderRadius: 26 }}>
+            <Surface style={styles.big}>
               <JpText size={96}>{k.char}</JpText>
               <Text variant="h2" tone="red">{k.romaji}</Text>
               {k.meaning ? <Text>{k.meaning}</Text> : null}
@@ -100,64 +190,81 @@ export default function MateriScreen() {
           </Pressable>
         ) : null}
 
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        <View style={styles.grid}>
           {kana.map((x, i) => (
             <Pressable
               key={x.id}
               onPress={() => { setFocus(i); speakJa(x.char); }}
               accessibilityRole="button"
               accessibilityLabel={`${x.char}, ${x.romaji}`}
-              style={{
-                width: 58, height: 58, borderRadius: radius.md, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center',
-                borderColor: i === focus ? colors.red : colors.line, backgroundColor: i === focus ? colors.redSoft : colors.surface,
-              }}>
+              style={[styles.cell, i === focus && styles.cellOn]}>
               <JpText size={22}>{x.char}</JpText>
               <Text variant="small" tone="muted" style={{ marginTop: -4 }}>{x.romaji.split(' ')[0]}</Text>
             </Pressable>
           ))}
         </View>
 
-        {meeting.example ? (
-          <Pressable onPress={() => speakJa(meeting.example!.text)} accessibilityRole="button">
-            <Surface>
-              <Text variant="label">Contoh kata</Text>
-              <JpText size={22}>{meeting.example.text}</JpText>
-              <Text variant="small" tone="muted">{meeting.example.romaji} · {meeting.example.meaning} 🔊</Text>
-            </Surface>
-          </Pressable>
+        {/* kosakata yang berawalan (hiragana/katakana) atau memakai (kanji) huruf yang sedang dipilih */}
+        {k ? (
+          <Surface gap={6}>
+            <Text variant="label">KOSAKATA · {isKanji ? `memakai ${k.char}` : `berawalan ${k.char}`}</Text>
+            {vocab.map((v) => (
+              <VocabRow key={v.text} v={v} />
+            ))}
+            {vocab.length === 0 ? <Text variant="small" tone="muted">Belum ada kosakata untuk huruf ini.</Text> : null}
+          </Surface>
         ) : null}
 
-        {meeting.wordIds.length > 0 ? (
-          <Surface>
-            <Text variant="label">Kosakata baru ({meeting.wordIds.length})</Text>
-            {meeting.wordIds.map((wid) => {
-              const w = content.words[wid];
-              if (!w) return null;
-              return (
-                <Pressable key={wid} onPress={() => speakJa(w.kana)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 3 }} accessibilityRole="button">
-                  <JpText size={18} style={{ minWidth: 78 }}>{w.kanji ?? w.kana}</JpText>
-                  <Text variant="small" tone="muted" style={{ flex: 1 }}>{w.romaji} · {w.meaning}</Text>
-                </Pressable>
-              );
-            })}
+        {others.length > 0 ? (
+          <Surface gap={4}>
+            <Text variant="label">KOSAKATA LAIN DI PERTEMUAN INI</Text>
+            {others.map((v) => (
+              <VocabRow key={v.text} v={v} />
+            ))}
           </Surface>
+        ) : null}
+
+        {/* Fase Lanjut: pola kalimat */}
+        {meeting.grammar?.length ? (
+          <Surface gap={10}>
+            <Text variant="label">POLA KALIMAT</Text>
+            {meeting.grammar.map((g) => (
+              <Pressable
+                key={g.pattern}
+                onPress={() => speakJa(g.reading ?? g.example)}
+                accessibilityRole="button"
+                accessibilityLabel={`${g.pattern}: ${g.meaning}. Contoh: ${g.exampleMeaning}. Ketuk untuk dengar`}
+                style={({ pressed }) => [styles.grammar, pressed && { opacity: 0.7 }]}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <JpText size={17} style={{ fontWeight: '800', color: colors.blue }}>{g.pattern}</JpText>
+                  <Text variant="small" tone="muted">{g.meaning}</Text>
+                  <JpText size={18}>{g.example}</JpText>
+                  <Text variant="small" tone="muted">{g.exampleMeaning}</Text>
+                </View>
+                <View style={styles.spk}>
+                  <Icon name="volume-high" size={18} color={colors.red} />
+                </View>
+              </Pressable>
+            ))}
+          </Surface>
+        ) : null}
+
+        {lastKana ? (
+          <Text variant="small" tone="faint" align="center">
+            Berikutnya: {story ? `cerita "${story.title}", lalu latihan.` : 'latihan.'}
+          </Text>
         ) : null}
       </SessionTemplate>
     );
   }
 
-  // ----- kuis singkat / latihan kosakata / mini tes -----
-  const questions = phase === 'kuis' ? kuisQs : latQs;
-  if ((phase === 'kuis' || phase === 'latihan') && questions.length > 0) {
-    const q = questions[qi];
+  // ----- mini tes -----
+  if (phase === 'tes' && tesQs.length > 0) {
+    const q = tesQs[qi];
     const answered = picked !== null;
-    const last = qi + 1 >= questions.length;
+    const last = qi + 1 >= tesQs.length;
     const next = () => {
-      if (last && phase === 'kuis' && latQs.length > 0) {
-        setPhase('latihan');
-        setQi(0);
-        setPicked(null);
-      } else if (last) {
+      if (last) {
         completeMeeting(meeting.id);
         setPhase('selesai');
       } else {
@@ -167,15 +274,15 @@ export default function MateriScreen() {
     };
     return (
       <SessionTemplate
-        title={meeting.kind === 'tes' ? meeting.title : phase === 'kuis' ? `Kuis singkat · ${kuisQs.length} soal` : 'Latihan kosakata'}
+        title={meeting.title}
         onClose={close}
-        progress={qi / questions.length}
+        progress={qi / tesQs.length}
         right={
-          <View style={{ backgroundColor: colors.navy, borderRadius: 99, paddingHorizontal: 10, paddingVertical: 5 }}>
-            <Text variant="small" color="#FFFFFF" style={{ fontSize: 11.5, lineHeight: 15, fontWeight: '800' }}>{qi + 1}/{questions.length}</Text>
+          <View style={styles.badge}>
+            <Text variant="small" color="#FFFFFF" style={styles.badgeText}>{qi + 1}/{tesQs.length}</Text>
           </View>
         }
-        footer={answered ? <Button title={last ? (phase === 'kuis' && latQs.length > 0 ? 'Lanjut ke latihan kosakata' : 'Selesai') : 'Lanjut'} onPress={next} /> : undefined}>
+        footer={answered ? <Button title={last ? 'Selesai' : 'Lanjut'} onPress={next} /> : undefined}>
         <QuestionCard
           prompt={q.prompt}
           textJp={q.textJp}
@@ -186,7 +293,7 @@ export default function MateriScreen() {
           bigJp
           onSelect={(i) => {
             setPicked(i);
-            if (i === q.answerIndex) (phase === 'kuis' ? setKuisCorrect : setLatCorrect)((c) => c + 1);
+            if (i === q.answerIndex) setCorrect((c) => c + 1);
             speakJa(q.speak);
           }}
         />
@@ -194,59 +301,45 @@ export default function MateriScreen() {
     );
   }
 
-  // ----- selesai -----
-  const newCards = cardIdsForMeeting(content, meeting.id).length;
-  const story = content.stories.find((s) => s.unlockAfterMeetingId === meeting.id);
-  const firstFlashcard = !state.tutorialDone && newCards > 0;
-  const isTes = meeting.kind === 'tes';
-  const label = meetingLabel(content, meeting);
-  const kanaNew = meeting.kanaIds.map((k) => content.kana[k]).filter(Boolean);
-  const wordsNew = meeting.wordIds.map((w) => content.words[w]).filter(Boolean);
+  // ----- mini tes selesai (atau mini tes tanpa soal) -----
   const session = todaySession(state, content);
   const stamp = firstMeetingStamp(state, !wasDone);
-
-  const items: DoneItem[] = isTes
-    ? [{ title: meeting.title, detail: `${latQs.length} soal bacaan huruf`, score: `${latCorrect}/${latQs.length}`, scoreTone: scoreTone(latCorrect, latQs.length) }]
-    : [
-        { title: 'Baca materi', detail: `${kanaNew.length} ${kanaNew.some((k) => k.script === 'kanji') ? 'huruf/kanji' : 'huruf'} baru: ${kanaNew.map((k) => k.char).join(' ')}` },
-        ...(kuisQs.length
-          ? [{ title: 'Kuis singkat (huruf)', detail: `benar ${kuisCorrect} dari ${kuisQs.length}`, score: `${kuisCorrect}/${kuisQs.length}`, scoreTone: scoreTone(kuisCorrect, kuisQs.length) }]
-          : []),
-        ...(latQs.length
-          ? [{
-              title: 'Latihan kosakata',
-              detail: `benar ${latCorrect} dari ${latQs.length} · ${wordsNew.map((w) => w.kanji ?? w.kana).join(' ')}`,
-              score: `${latCorrect}/${latQs.length}`,
-              scoreTone: scoreTone(latCorrect, latQs.length),
-            }]
-          : []),
-      ];
-
   return (
-    <ScreenTemplate
-      footer={
-        <>
-          {story && !state.storiesDone[story.id] ? (
-            <Button title={`Baca cerita: ${story.title} ›`} onPress={() => router.replace(`/cerita/${story.id}`)} />
-          ) : null}
-          {firstFlashcard ? <Button title="Kenalan dengan flashcard" kind={story ? 'secondary' : 'primary'} onPress={() => router.replace('/flashcard')} /> : null}
-          <Button title="Kembali ke Beranda" kind="secondary" onPress={() => router.dismissTo('/')} />
-        </>
-      }>
-      <FinishHeader
-        kind={isTes ? 'tes' : 'pertemuan'}
-        tag={label.toUpperCase()}
-        title={isTes ? `${meeting.title} selesai!` : `${label.split(' · ')[0]} selesai!`}
-        sub={isTes ? 'Semua huruf di fase ini sudah dicek.' : 'Satu pertemuan = baca materi + kuis singkat + latihan kosakata'}
-        art={<DoneSeal />}
+    <ScreenTemplate footer={<Button title="Kembali ke Beranda" onPress={() => router.dismissTo('/')} />}>
+      <FinishHeader kind="tes" tag={meeting.title.toUpperCase()} title={`${meeting.title} selesai!`} sub="Semua huruf di fase ini sudah dicek." art={<DoneSeal />} />
+      <DoneList
+        title="Yang baru saja kamu selesaikan"
+        items={[{ title: meeting.title, detail: `${tesQs.length} soal`, score: `${correct}/${tesQs.length}`, scoreTone: scoreTone(correct, tesQs.length) }]}
       />
-      <DoneList title={isTes ? 'Yang baru saja kamu selesaikan' : 'Isi pertemuan ini · semua ✓'} items={items} />
       <View style={{ flexDirection: 'row', gap: 10 }}>
-        {newCards > 0 && !wasDone ? <StatTile value={`+${newCards}`} label="kartu baru masuk flashcard" /> : null}
-        <StatTile value={`${correct}/${totalQs}`} label={isTes ? 'soal benar' : 'soal benar di pertemuan ini'} tone="green" />
+        <StatTile value={`${correct}/${tesQs.length}`} label="soal benar" tone="green" />
       </View>
       <SessionTracker session={session} />
       {stamp ? <StampCard stamp={stamp} /> : null}
     </ScreenTemplate>
   );
 }
+
+const styles = StyleSheet.create({
+  big: { alignItems: 'center', paddingVertical: 26, borderRadius: 26 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  cell: {
+    width: 58,
+    height: 58,
+    borderRadius: radius.md,
+    borderWidth: 1.5,
+    borderColor: colors.line,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cellOn: { borderColor: colors.red, backgroundColor: colors.redSoft },
+  vocab: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 },
+  vocabTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  newTag: { backgroundColor: colors.redSoft, borderRadius: 99, paddingHorizontal: 7, paddingVertical: 1 },
+  newTagText: { fontSize: 10.5, fontFamily: fonts.extrabold },
+  spk: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.redSoft, alignItems: 'center', justifyContent: 'center' },
+  grammar: { flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 10 },
+  badge: { backgroundColor: colors.navy, borderRadius: 99, paddingHorizontal: 10, paddingVertical: 5 },
+  badgeText: { fontSize: 11.5, lineHeight: 15, fontFamily: fonts.extrabold },
+});

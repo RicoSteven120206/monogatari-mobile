@@ -1,20 +1,45 @@
+// TAB BELAJAR (Beranda) — tampilan mengikuti monogatari_2.apk:
+//   1. kepala: tanggal, sapaan, 🔥 streak, ⚙ pengaturan
+//   2. kartu navy "FLASHCARD HARI INI · TAHAP n" + cincin target harian (0/2)
+//   3. "SESI HARI INI · PERTEMUAN n · x SLOT MATERI TERSISA" + langkah sesi
+//   4. "Peta belajar": 3 fase + semua pertemuan
+// Aturan (urutan flashcard → materi, batas 15/30 kartu, 2 pertemuan/hari) tetap dari selectors.ts.
+// v5.2 (opsi B): jika login & online (useServerMode), Beranda diganti ServerHome:
+// sesi hari ini dan jumlah kartu jatuh tempo diambil dari server.
+// v6: - chip ⚡ energi (gratis 2/hari, premium tanpa batas)
+//     - pop up free trial 7 hari setelah membuat akun (TrialOfferModal)
+//     - SESI HARI INI: mulai hari kedua FLASHCARD selalu langkah pertama (wajib sebelum materi)
+// v6.1: - energi di-hold (chip & label ⚡ tidak tampil)
+//       - satu pertemuan = 1. Materi dasar → 2. Cerita → 3. Latihan (lihat meetingStage)
+//       - hari pertama: materi dasar → cerita → latihan → kenalan dengan flashcard
+//       - Fase 3 = Fase Lanjut (A1–A2)
+
 import { Surface, Text } from '@/components/atoms';
-import { ListRow, PhaseGrid, StepRow } from '@/components/molecules';
-import { HomeHeader, TodayCard } from '@/components/organisms';
+import { EnergyPill, ListRow, PhaseGrid, StepRow } from '@/components/molecules';
+import { HomeHeader, TodayCard, TrialOfferModal } from '@/components/organisms';
 import { ScreenTemplate } from '@/components/templates';
-import { PHASE_TITLE } from '@/data/content';
+import { ENERGY_ENABLED, TRIAL_DAYS } from '@/config/pricing';
+import { phaseHeading } from '@/data/content';
 import { useContent } from '@/hooks/useContent';
+import { useServerMode } from '@/hooks/useServer';
 import { useToast } from '@/hooks/useToast';
 import { sapaan, tanggalPanjang } from '@/lib/date';
 import { FC_MAX_COMEBACK, FC_MIN } from '@/lib/flashQueue';
+import { ServerHome } from '@/screens/server/ServerHome';
 import { useApp } from '@/store/AppStore';
 import {
   dailyRing,
   daysToExam,
+  energyLeft,
+  energyMax,
+  firstFlashcardReady,
+  flashcardOwed,
   flashStatus,
   helpLevel,
-  materialSlotsLeft,
+  isFirstDayFlow,
+  isPremium,
   meetingLock,
+  meetingStage,
   nextMeeting,
   sessionMeeting,
   storyForMeeting,
@@ -30,16 +55,27 @@ import { Image, StyleSheet, View } from 'react-native';
 const PHASES = [
   { title: 'Fase 1', sub: 'Hiragana' },
   { title: 'Fase 2', sub: '+ Katakana' },
-  { title: 'Fase 3', sub: '+ Kanji' },
+  { title: 'Fase Lanjut', sub: 'A1–A2' },
 ];
 
 const studyWoman = require('../../../assets/img/study_woman.webp');
 
-/** Isi kartu navy sesuai status flashcard (teks sama dengan APK & prototype v0.3). */
-function todayContent(fc: FlashStatus): { title: string; text: string; button?: string } {
+/**
+ * Isi kartu navy sesuai status flashcard (teks sama dengan APK & prototype v0.3).
+ * v6: hari pertama → flashcard dikenalkan setelah materi, latihan, dan cerita.
+ */
+function todayContent(fc: FlashStatus, firstDay: boolean, firstReady: boolean, owed: boolean): { title: string; text: string; button?: string } {
+  if (firstDay && fc.kind !== 'none') {
+    return firstReady
+      ? { title: 'Kenalan dengan flashcard 🎴', text: 'Materi & cerita hari ini selesai. Yuk lihat cara kerja flashcard, lalu ulang kartu pertamamu.', button: 'Kenalan dengan flashcard' }
+      : { title: 'Kartu pertamamu sudah dibuat', text: 'Hari pertama: selesaikan materi dasar, cerita, dan latihannya dulu, lalu kamu dikenalkan dengan flashcard.' };
+  }
+  if (owed && fc.kind === 'done') {
+    return { title: 'Ulang kartu pertemuan tadi', text: 'Selesaikan flashcard dulu sebelum membuka pertemuan berikutnya.', button: 'Mulai flashcard' };
+  }
   switch (fc.kind) {
     case 'none':
-      return { title: 'Belum ada kartu', text: 'Kartu pertamamu dibuat setelah materi dan latihan hari ini.' };
+      return { title: 'Belum ada kartu', text: 'Kartu pertamamu dibuat setelah materi dasar, cerita, dan latihan hari ini.' };
     case 'done':
       if (fc.mode === 'comeback' && fc.remaining > 0) {
         return {
@@ -91,49 +127,116 @@ function meetingTitle(content: AppContent, m: Meeting): string {
 }
 
 export default function BelajarScreen() {
+  const serverMode = useServerMode();
+  const { state, startTrial, dismissTrialOffer } = useApp();
+  const toast = useToast();
+  // v6: pop up free trial — sekali, setelah berhasil membuat akun
+  const showTrial =
+    state.auth.status === 'signed_in' && state.entitlements.trialOffer === 'pending' && !state.entitlements.trialUsed && !isPremium(state);
+  return (
+    <>
+      {serverMode ? <ServerHome /> : <LocalHome />}
+      <TrialOfferModal
+        visible={showTrial}
+        onAccept={() => {
+          startTrial();
+          toast(`Trial Premium ${TRIAL_DAYS} hari aktif ✨`);
+        }}
+        onLater={dismissTrialOffer}
+      />
+    </>
+  );
+}
+
+/** Beranda mode lokal (tamu / offline): semua aturan dihitung di HP. */
+function LocalHome() {
   const { state } = useApp();
   const { content } = useContent();
   const toast = useToast();
-  const { profile } = state;
 
   const fc = flashStatus(state, content);
-  const today = todayContent(fc);
+  const firstDay = isFirstDayFlow(state);
+  const firstReady = firstFlashcardReady(state, content);
+  const owed = flashcardOwed(state, content);
+  const today = todayContent(fc, firstDay, firstReady, owed);
   const ring = dailyRing(state, content);
   const level = helpLevel(state);
   const hasCards = Object.keys(state.cards).length > 0;
-  const days = profile.premium ? daysToExam(state) : null;
+  const days = isPremium(state) ? daysToExam(state) : null;
+  const energy = energyLeft(state);
 
   const current = nextMeeting(state, content);
   const session = sessionMeeting(state, content);
   const currentPhase = current ? current.phase - 1 : undefined;
 
   // ----- langkah sesi hari ini -----
+  // v6.1: hari ke-2 dst. → Flashcard (wajib dulu) · Materi dasar · Cerita · Latihan
+  //       hari pertama   → Materi dasar · Cerita · Latihan · Kenalan dengan flashcard
   const steps = (() => {
     if (!session) return [];
     const done = !!state.meetingsDone[session.id];
     const lock = meetingLock(state, content, session);
+    const stage = meetingStage(state, content, session);
     const story = storyForMeeting(content, session.id);
     const isKanji = session.kanaIds.some((id) => content.kana[id]?.script === 'kanji');
     const chars = session.kanaIds.map((id) => content.kana[id]?.char).filter(Boolean).join(isKanji ? '・' : '');
-    const list: { title: string; sub: string; done: boolean; lock: string; go: () => void }[] = [
-      {
-        title: session.kind === 'tes' ? session.title : 'Baca materi & latihan',
-        sub:
-          session.kind === 'tes'
-            ? 'Soal campuran dari fase ini'
-            : `${isKanji ? 'Kanji baru' : 'Huruf baru'} ${chars}${session.wordIds.length ? ` + ${session.wordIds.length} kata` : ''} · latihan singkat`,
-        done,
-        lock: !done && lock.locked ? lock.reason : '',
-        go: () => router.push(`/materi/${session.id}`),
-      },
-    ];
-    if (story) {
+    // kunci pertemuan (flashcard dulu, pertemuan sebelumnya, …) hanya berlaku sebelum mulai
+    const meetingLocked = !done && stage === 'materi' && lock.locked && !lock.reason.startsWith('Energi habis') ? lock.reason : '';
+    type Step = { title: string; sub: string; done: boolean; lock: string; go: () => void };
+    const list: Step[] = [];
+
+    const flashDone = fc.kind !== 'todo' && !owed;
+    if (!firstDay && hasCards) {
       list.push({
-        title: 'Baca cerita',
-        sub: `${story.title} · Part ${story.part}`,
-        done: !!state.storiesDone[story.id],
-        lock: done ? '' : 'Selesaikan materi dulu ya.',
-        go: () => router.push(`/cerita/${story.id}`),
+        title: 'Flashcard',
+        sub: flashDone ? 'Kartu hari ini sudah diulang' : `${today.title} · wajib sebelum materi`,
+        done: flashDone,
+        lock: '',
+        go: () => router.push('/flashcard'),
+      });
+    }
+
+    if (session.kind === 'tes') {
+      list.push({
+        title: session.title,
+        sub: 'Soal campuran dari fase ini',
+        done,
+        lock: meetingLocked,
+        go: () => router.push(`/materi/${session.id}`),
+      });
+    } else {
+      const energyTag = ENERGY_ENABLED && !done && !state.unlocked[session.id] && Number.isFinite(energy) ? ' · ⚡1' : '';
+      list.push({
+        title: 'Materi dasar',
+        sub: `${isKanji ? 'Kanji baru' : 'Huruf baru'} ${chars}${session.wordIds.length ? ` + ${session.wordIds.length} kosakata` : ''}${session.grammar?.length ? ` + ${session.grammar.length} pola kalimat` : ''}${energyTag}`,
+        done: stage !== 'materi',
+        lock: meetingLocked,
+        go: () => router.push(`/materi/${session.id}`),
+      });
+      if (story) {
+        list.push({
+          title: 'Cerita',
+          sub: `${story.title} · Part ${story.part}`,
+          done: done || !!state.storiesDone[story.id],
+          lock: meetingLocked || (stage === 'materi' ? 'Baca materi dasar dulu ya.' : ''),
+          go: () => router.push({ pathname: '/cerita/[id]', params: { id: story.id, m: session.id } }),
+        });
+      }
+      list.push({
+        title: 'Latihan',
+        sub: `Soal huruf, kosakata${story ? ' & cerita' : ''}`,
+        done,
+        lock: meetingLocked || (stage === 'materi' ? 'Baca materi dasar dulu ya.' : stage === 'cerita' ? 'Baca ceritanya dulu ya.' : ''),
+        go: () => router.push({ pathname: '/latihan/[id]', params: { id: session.id, pertemuan: '1' } }),
+      });
+    }
+    if (firstDay) {
+      list.push({
+        title: 'Kenalan dengan flashcard',
+        sub: 'Cara kerja flashcard, lalu ulang kartu pertamamu',
+        done: false,
+        lock: firstReady ? '' : 'Selesaikan materi dasar, cerita, dan latihan dulu ya.',
+        go: () => router.push('/flashcard'),
       });
     }
     return list;
@@ -151,9 +254,11 @@ export default function BelajarScreen() {
 
       {days !== null && days >= 0 ? (
         <View style={styles.pill2}>
-          <Text variant="small" tone="blue" style={styles.pill2Text}>📅 {days} hari menuju {profile.exam === 'JFT' ? 'JFT-Basic' : 'JLPT N4'}</Text>
+          <Text variant="small" tone="blue" style={styles.pill2Text}>📅 {days} hari menuju JFT-Basic</Text>
         </View>
       ) : null}
+
+      <EnergyPill left={energy} max={energyMax(state)} onPress={Number.isFinite(energy) ? () => router.push('/premium') : undefined} />
 
       <TodayCard
         label={`FLASHCARD HARI INI · TAHAP ${level}`}
@@ -179,11 +284,13 @@ export default function BelajarScreen() {
       {session ? (
         <>
           <Text variant="label" style={styles.ch}>
-            SESI HARI INI · {session.kind === 'tes' ? 'MINI TES' : `PERTEMUAN ${meetingNo(content, session)}`} · {materialSlotsLeft(state)} SLOT MATERI TERSISA
+            SESI HARI INI · {session.kind === 'tes' ? 'MINI TES' : `PERTEMUAN ${meetingNo(content, session)}`}
+            {session.level ? ` · ${session.level}` : ''}
+            {ENERGY_ENABLED ? (Number.isFinite(energy) ? ` · ⚡ ${energy} ENERGI` : ' · ⚡ TANPA BATAS') : ''}
           </Text>
           {steps.map((s, i) => (
             <StepRow
-              key={s.title}
+              key={`${i}-${s.title}`}
               index={i + 1}
               title={s.title}
               subtitle={s.sub}
@@ -197,7 +304,7 @@ export default function BelajarScreen() {
       ) : (
         <Surface tone="warning">
           <Text variant="small">
-            Semua pertemuan di versi ini sudah selesai. Terus ulang flashcard dan coba simulasi di tab Tes.
+            Semua pertemuan di versi ini sudah selesai. Terus ulang flashcard dan coba di tab Simulasi Tes.
           </Text>
         </Surface>
       )}
@@ -217,13 +324,13 @@ export default function BelajarScreen() {
           <Fragment key={m.id}>
             {showPhase ? (
               <Text variant="label" style={styles.ch}>
-                FASE {m.phase} · {(PHASE_TITLE[m.phase] ?? '').toUpperCase()}
+                {phaseHeading(m.phase)}
               </Text>
             ) : null}
             <ListRow
               badge={done ? '✓' : m.kind === 'tes' ? '試' : firstChar ?? m.code}
               title={meetingTitle(content, m)}
-              subtitle={story ? `Cerita: ${story.title}` : m.kind === 'tes' ? 'Mini tes' : undefined}
+              subtitle={m.kind === 'tes' ? 'Mini tes' : `Materi dasar · ${story ? `cerita "${story.title}" · ` : ''}latihan`}
               status={done ? 'done' : isNow ? 'current' : open ? 'open' : 'locked'}
               onPress={open ? () => router.push(`/materi/${m.id}`) : () => toast('Selesaikan pertemuan sebelumnya dulu.')}
             />
@@ -231,7 +338,7 @@ export default function BelajarScreen() {
         );
       })}
       <Text variant="small" tone="faint" align="center" style={styles.mt}>
-        Pertemuan berikutnya terbuka setelah pertemuan sebelumnya selesai.
+        Setiap pertemuan: materi dasar → cerita → latihan. Pertemuan berikutnya terbuka setelah pertemuan sebelumnya selesai.
       </Text>
     </ScreenTemplate>
   );

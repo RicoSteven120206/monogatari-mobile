@@ -1,4 +1,14 @@
+// STATE utama aplikasi: profil, kartu, progres, riwayat simulasi, outbox, dan login.
+//
+// - Disimpan otomatis di HP (AsyncStorage; di web memakai localStorage).
+// - Setiap perubahan penting dicatat sebagai event di `outbox` (dengan eventId unik),
+//   lalu dikirim ke server oleh useSync().
+// - Saat aplikasi dibuka, sesi login dipulihkan (restoreSession).
+//
+// Konten diambil dari ContentProvider, jadi <ContentProvider> harus membungkus <AppProvider>.
+
 import { ENV } from '@/config/env';
+import { PREMIUM_PLANS, TRIAL_DAYS, type PlanCode } from '@/config/pricing';
 import { cardIdsForMeeting, missingCardIds } from '@/lib/cards';
 import { dayKey } from '@/lib/date';
 import type { AttemptResult } from '@/lib/exam';
@@ -25,6 +35,7 @@ import {
 import { AppState as RNAppState } from 'react-native';
 import { useContentStore } from './ContentStore';
 import { initialState, normalize } from './initialState';
+import { isPremium } from './selectors';
 import type { AppState, Attempt, AuthUser, Profile } from './types';
 
 // ---------- konversi profil ↔ API ----------
@@ -81,6 +92,24 @@ type Actions = {
   completeStory: (storyId: string) => void;
   saveAttempt: (result: AttemptResult) => Attempt;
   setTutorialDone: () => void;
+  // --- v6: energi, trial, premium & tiket (dicatat di HP) ---
+  /** Buka pertemuan baru. paid=true memakai 1 energi. */
+  unlockMeeting: (meetingId: string, paid: boolean) => void;
+  /** Alat demo: tambah energi hari ini. */
+  refillEnergy: (amount?: number) => void;
+  /** Dipanggil setelah berhasil membuat akun: pop up trial akan tampil di Beranda. */
+  offerTrial: () => void;
+  dismissTrialOffer: () => void;
+  /** Mulai trial premium 7 hari (sekali saja). */
+  startTrial: () => void;
+  /** Aktifkan paket premium (pembelian simulasi). */
+  activatePremium: (plan: PlanCode) => void;
+  /** v6.1: tambah tiket Simulasi lengkap. */
+  addTickets: (count?: number) => void;
+  /** v6.1: pakai 1 tiket Simulasi lengkap. false jika tiket habis. */
+  spendTicket: () => boolean;
+  /** v6.1: materi dasar sebuah pertemuan selesai dibaca (langkah 1 dari materi → cerita → latihan). */
+  markBasics: (meetingId: string) => void;
   // akun & sinkron (dipanggil oleh hooks)
   applySession: (me: MeResponse) => void;
   markSessionExpired: () => void;
@@ -154,6 +183,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ...s,
         cards,
         meetingsDone: { ...s.meetingsDone, [meetingId]: dayKey() },
+        lastMeetingAt: new Date().toISOString(),
         outbox: withEvent(s, 'meeting', { meeting_id: meetingId }),
       };
     });
@@ -163,7 +193,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setState((s) => {
       const card = s.cards[cardId];
       if (!card) return s;
-      const next = reviewStoredCard(card, grade, { premium: s.profile.premium, examDate: s.profile.examDate });
+      const next = reviewStoredCard(card, grade, { premium: isPremium(s), examDate: s.profile.examDate });
       const k = dayKey();
       const day = s.activity[k] ?? { seconds: 0, reviews: 0 };
       return {
@@ -188,14 +218,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Flashcard hari ini selesai → materi baru boleh dibuka (kecuali ditahan mode kembali).
+  // v6: waktu selesai dicatat setiap sesi (aturan "flashcard dulu sebelum pertemuan berikutnya").
   const finishFlashcard = useCallback(() => {
     setState((s) => {
       const k = dayKey();
       const day = s.activity[k] ?? { seconds: 0, reviews: 0 };
-      if (day.fcDone) return s;
+      const lastFlashcardAt = new Date().toISOString();
+      if (day.fcDone) return { ...s, lastFlashcardAt };
       const next = { ...day, fcDone: true };
       return {
         ...s,
+        lastFlashcardAt,
         activity: { ...s.activity, [k]: next },
         outbox: withEvent(s, 'activity', {
           day: k,
@@ -260,6 +293,78 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setTutorialDone = useCallback(() => setState((s) => ({ ...s, tutorialDone: true })), []);
+
+  // ----- v6: energi, trial, premium & tiket -----
+  const unlockMeeting = useCallback((meetingId: string, paid: boolean) => {
+    setState((s) => {
+      if (s.unlocked[meetingId] || s.meetingsDone[meetingId]) return s;
+      return { ...s, unlocked: { ...s.unlocked, [meetingId]: { day: dayKey(), paid } } };
+    });
+  }, []);
+
+  const refillEnergy = useCallback((amount = 2) => {
+    setState((s) => {
+      const k = dayKey();
+      return { ...s, energyBonus: { ...s.energyBonus, [k]: (s.energyBonus[k] ?? 0) + amount } };
+    });
+  }, []);
+
+  const offerTrial = useCallback(() => {
+    setState((s) =>
+      s.entitlements.trialUsed || s.entitlements.trialOffer !== 'none'
+        ? s
+        : { ...s, entitlements: { ...s.entitlements, trialOffer: 'pending' } },
+    );
+  }, []);
+
+  const dismissTrialOffer = useCallback(() => {
+    setState((s) => ({ ...s, entitlements: { ...s.entitlements, trialOffer: 'shown' } }));
+  }, []);
+
+  const startTrial = useCallback(() => {
+    setState((s) => {
+      if (s.entitlements.trialUsed) return s;
+      const until = new Date(Date.now() + TRIAL_DAYS * 86_400_000).toISOString();
+      const cur = s.entitlements.localPremiumUntil;
+      return {
+        ...s,
+        entitlements: {
+          ...s.entitlements,
+          trialUsed: true,
+          trialOffer: 'shown',
+          localPlan: 'trial',
+          localPremiumUntil: cur && cur > until ? cur : until,
+        },
+      };
+    });
+  }, []);
+
+  const activatePremium = useCallback((plan: PlanCode) => {
+    setState((s) => {
+      const months = PREMIUM_PLANS.find((p) => p.code === plan)?.months ?? 1;
+      const cur = s.entitlements.localPremiumUntil;
+      const base = cur && new Date(cur) > new Date() ? new Date(cur) : new Date();
+      const until = new Date(base.getTime() + months * 30 * 86_400_000).toISOString();
+      return {
+        ...s,
+        entitlements: { ...s.entitlements, localPlan: plan, localPremiumUntil: until, trialOffer: 'shown' },
+      };
+    });
+  }, []);
+
+  const addTickets = useCallback((count = 1) => {
+    setState((s) => ({ ...s, entitlements: { ...s.entitlements, tickets: s.entitlements.tickets + count } }));
+  }, []);
+
+  const spendTicket = useCallback((): boolean => {
+    if (stateRef.current.entitlements.tickets <= 0) return false;
+    setState((s) => ({ ...s, entitlements: { ...s.entitlements, tickets: Math.max(0, s.entitlements.tickets - 1) } }));
+    return true;
+  }, []);
+
+  const markBasics = useCallback((meetingId: string) => {
+    setState((s) => (s.basicsDone[meetingId] ? s : { ...s, basicsDone: { ...s.basicsDone, [meetingId]: dayKey() } }));
+  }, []);
 
   // ----- akun -----
   const applySession = useCallback((me: MeResponse) => {
@@ -350,6 +455,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       completeStory,
       saveAttempt,
       setTutorialDone,
+      unlockMeeting,
+      refillEnergy,
+      offerTrial,
+      dismissTrialOffer,
+      startTrial,
+      activatePremium,
+      addTickets,
+      spendTicket,
+      markBasics,
       applySession,
       markSessionExpired,
       mergeRemoteProgress,
@@ -368,6 +482,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       completeStory,
       saveAttempt,
       setTutorialDone,
+      unlockMeeting,
+      refillEnergy,
+      offerTrial,
+      dismissTrialOffer,
+      startTrial,
+      activatePremium,
+      addTickets,
+      spendTicket,
+      markBasics,
       applySession,
       markSessionExpired,
       mergeRemoteProgress,

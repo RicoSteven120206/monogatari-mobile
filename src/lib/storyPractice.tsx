@@ -1,10 +1,21 @@
-import { shuffle } from '@/lib/quiz';
-import type { AppContent, Story, StoryLine, StoryToken } from '@/types/content';
+// LATIHAN SINGKAT 4 TIPE sesudah cerita (sama dengan monogatari_2.apk):
+//   1. arti    : pilih arti kata dari cerita
+//   2. dengar  : dengar audio (TTS), pilih artinya
+//   3. balasan : pilih balasan yang tepat untuk satu baris percakapan
+//   4. susun   : susun potongan kata menjadi kalimat Jepang
+// Semua soal dibuat dari isi cerita itu sendiri (fungsi murni), jadi cerita baru dari admin
+// otomatis punya latihan tanpa perlu menulis soal manual.
+//
+// v6.1 — LATIHAN PERTEMUAN (buildMeetingPractice): langkah ke-3 dari materi dasar → cerita →
+// latihan. Isinya: soal huruf/kanji (maks. 3) + soal kosakata (maks. 3) + soal dari cerita (4 tipe).
 
-export type PracticeKind = 'arti' | 'dengar' | 'balasan' | 'susun';
+import { buildKanaQuiz, buildWordQuiz, shuffle, type QuizQuestion } from '@/lib/quiz';
+import type { AppContent, Meeting, Story, StoryLine, StoryToken } from '@/types/content';
+
+export type PracticeKind = 'huruf' | 'kosakata' | 'arti' | 'dengar' | 'balasan' | 'susun';
 
 export type ChoicePractice = {
-  kind: 'arti' | 'dengar' | 'balasan';
+  kind: 'huruf' | 'kosakata' | 'arti' | 'dengar' | 'balasan';
   prompt: string;
   textJp?: string;                                          // arti: kata yang ditanya
   audio?: string;                                           // dengar: teks yang dibacakan
@@ -25,6 +36,8 @@ export type ArrangePractice = {
 export type Practice = ChoicePractice | ArrangePractice;
 
 export const PRACTICE_LABEL: Record<PracticeKind, string> = {
+  huruf: 'Huruf',
+  kosakata: 'Kosakata',
   arti: 'Pilih arti',
   dengar: 'Dengar',
   balasan: 'Pilih balasan',
@@ -108,4 +121,26 @@ export function buildStoryPractice(content: AppContent, story: Story, rand: () =
   }
 
   return out;
+}
+
+// ---------- v6.1: latihan satu pertemuan ----------
+const fromQuiz = (kind: 'huruf' | 'kosakata', q: QuizQuestion): ChoicePractice => ({
+  kind,
+  prompt: q.prompt,
+  textJp: q.textJp,
+  options: q.options,
+  answerIndex: q.answerIndex,
+  speak: q.speak,
+});
+
+/**
+ * Soal latihan untuk satu pertemuan (sesudah materi dasar & cerita):
+ * huruf/kanji baru (maks. 3) → kosakata baru (maks. 3) → soal dari cerita (4 tipe, jika ada cerita).
+ */
+export function buildMeetingPractice(content: AppContent, meeting: Meeting, story?: Story, rand: () => number = Math.random): Practice[] {
+  return [
+    ...buildKanaQuiz(content, meeting, 3, rand).map((q) => fromQuiz('huruf', q)),
+    ...buildWordQuiz(content, meeting, 3, rand).map((q) => fromQuiz('kosakata', q)),
+    ...(story ? buildStoryPractice(content, story, rand) : []),
+  ];
 }

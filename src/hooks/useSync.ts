@@ -1,3 +1,4 @@
+import { BACKEND_FEATURES } from '@/services/api/backendV1';
 import { userMessage } from '@/services/api/errors';
 import { getDeviceId } from '@/services/sync/deviceId';
 import { pullProgress, pushOutbox } from '@/services/sync/syncService';
@@ -23,6 +24,7 @@ export function useSync({ auto = false }: { auto?: boolean } = {}) {
   // Sekarang: kirim outbox (jika ada) → ambil progres dari server → catat waktu sinkron.
   const syncNow = useCallback(async (): Promise<boolean> => {
     if (!signedIn) return true;
+    if (!BACKEND_FEATURES.sync) return true; // backend belum punya /sync
     setSyncing(true);
     try {
       if (outboxRef.current.length > 0) {

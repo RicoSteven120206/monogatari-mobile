@@ -1,3 +1,9 @@
+// Pembuat soal latihan & mini tes dari konten (fungsi murni).
+// Alur pertemuan (v4.6, sama dengan APK): baca huruf → KUIS SINGKAT 3 soal huruf (buildKanaQuiz)
+//   → latihan kosakata pertemuan itu (buildWordQuiz, maks. 5 soal).
+// Mini tes: bacaan semua huruf dari fase yang sama (maks. 10 soal, buildQuiz).
+// Latihan 4 tipe sesudah cerita ada di lib/storyPractice.ts.
+
 import type { AppContent, Meeting } from '@/types/content';
 
 export type QuizQuestion = {
@@ -68,7 +74,6 @@ export function buildQuiz(content: AppContent, meeting: Meeting, rand: () => num
 /** Kuis singkat sesudah baca huruf: maks. 3 soal dari huruf/kanji pertemuan ini. */
 export function buildKanaQuiz(content: AppContent, meeting: Meeting, count = 3, rand: () => number = Math.random): QuizQuestion[] {
   const allKana = Object.values(content.kana);
-  const romajiPool = allKana.map((k) => k.romaji);
   const meaningPool = allKana.map((k) => k.meaning ?? '').filter(Boolean).concat(Object.values(content.words).map((w) => w.meaning));
   const kana = meeting.kanaIds.map((id) => content.kana[id]).filter(Boolean);
   return shuffle(kana, rand)
@@ -76,7 +81,8 @@ export function buildKanaQuiz(content: AppContent, meeting: Meeting, count = 3, 
     .map((k) =>
       k.script === 'kanji' && k.meaning
         ? makeChoice('Apa artinya?', k.char, k.meaning, meaningPool, k.char, rand)
-        : makeChoice('Bacaan yang benar:', k.char, k.romaji, romajiPool, k.char, rand),
+        : // v6.1: pilihan salah dari huruf sejenis (hiragana/katakana), bukan dari bacaan kanji
+          makeChoice('Bacaan yang benar:', k.char, k.romaji, allKana.filter((x) => x.script !== 'kanji').map((x) => x.romaji), k.char, rand),
     );
 }
 

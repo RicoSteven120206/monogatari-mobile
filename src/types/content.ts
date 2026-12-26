@@ -1,3 +1,9 @@
+// Bentuk data KONTEN yang dipakai di dalam aplikasi.
+// Konten ini berasal dari salah satu sumber:
+//   1. konten bawaan (src/data/content.ts) → dipakai saat offline / backend belum ada
+//   2. konten dari server (dikelola admin) → diubah dari DTO oleh contentMapper (Langkah 4)
+// Layar dan logika hanya mengenal tipe di file ini, bukan bentuk JSON server.
+
 export type ExamType = 'JFT' | 'N4';
 export type Script = 'hiragana' | 'katakana' | 'kanji';
 
@@ -28,6 +34,19 @@ export type Meeting = {
   kanaIds: string[];   // huruf/kanji baru
   wordIds: string[];   // kosakata baru
   example?: { text: string; romaji: string; meaning: string };
+  /** v6.1: level CEFR untuk Fase Lanjut ("A1" / "A2"). */
+  level?: 'A1' | 'A2';
+  /** v6.1: pola kalimat yang dikenalkan di materi dasar (Fase Lanjut). */
+  grammar?: GrammarPoint[];
+};
+
+/** v6.1: satu pola kalimat di materi dasar, dengan contoh yang bisa didengar. */
+export type GrammarPoint = {
+  pattern: string;        // "A は B です"
+  meaning: string;        // "A adalah B"
+  example: string;        // kalimat contoh (boleh berkanji)
+  reading?: string;       // bacaan kana untuk suara (jika contoh memakai kanji)
+  exampleMeaning: string; // arti contoh
 };
 
 export type StoryToken = {

@@ -1,3 +1,13 @@
+// LAYOUT UTAMA: font, splash screen, provider (konten → state), sinkron otomatis, dan daftar layar.
+//
+// Alur buka aplikasi:
+// 1. Splash native (gambar stempel dari app.json) tampil selama font dimuat.
+// 2. Setelah font siap, <AnimatedSplash> menggantikan splash native di posisi yang sama
+//    lalu menjalankan animasi seperti APK.
+// 3. Saat data tersimpan + konten siap, Stack (layar aplikasi) dipasang di belakang splash.
+// 4. Splash memudar → pengguna langsung melihat Beranda / Onboarding.
+// Versi DEMO (EXPO_PUBLIC_DEMO=true) menampilkan pita kecil "DEMO" di pojok kanan atas.
+
 import { AnimatedSplash, SPLASH_BG } from '@/components/organisms';
 import { ENV } from '@/config/env';
 import { useSync } from '@/hooks/useSync';
@@ -73,9 +83,14 @@ function RootStack() {
             <Stack.Screen name="latihan/[id]" options={{ gestureEnabled: false }} />
             <Stack.Screen name="simulasi" options={{ gestureEnabled: false }} />
             <Stack.Screen name="premium" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="tiket" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="audio-tes" />
             <Stack.Screen name="pengaturan" />
             <Stack.Screen name="kosakata" />
             <Stack.Screen name="huruf" />
+            <Stack.Screen name="backend-tes" />
+            <Stack.Screen name="sesi/[id]" options={{ gestureEnabled: false }} />
+            <Stack.Screen name="sesi/cerita/[id]" />
           </Stack>
           {ENV.demo ? <DemoRibbon /> : null}
         </>

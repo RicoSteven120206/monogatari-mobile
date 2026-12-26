@@ -1,18 +1,36 @@
+// TAB SIMULASI TES — v6.1:
+//   0. judul + CHIP TIKET di kanan atas: "🎟 2 · Rp 10.000" → layar beli tiket
+//   1. kartu utama Simulasi lengkap JFT-Basic (4 bagian)
+//      gratis 1× → lalu 1 tiket = 1 kali simulasi · Premium tanpa batas
+//   2. hasil terakhir simulasi lengkap + bagian terlemah
+//   3. mini tes per fase · promo Premium · riwayat
+// Tryout per jenis (v6) dihapus: tiket sekarang untuk simulasi lengkap.
+// Aturan dari selectors.ts (simulationAccess) dan lib/exam.ts (penilaian).
+
 import { Icon, Pill, Surface, Text, type IconName } from '@/components/atoms';
 import { ScreenTemplate } from '@/components/templates';
+import { PREMIUM_PLANS, rupiah, TICKET_PRICE } from '@/config/pricing';
 import { PHASE_TITLE } from '@/data/content';
 import { useContent } from '@/hooks/useContent';
 import { useToast } from '@/hooks/useToast';
-import { formatDate } from '@/lib/date';
-import { JFT, N4 } from '@/lib/exam';
+import { formatDate, formatTanggal } from '@/lib/date';
+import { JFT } from '@/lib/exam';
 import { useApp } from '@/store/AppStore';
-import { canStartSimulation, questionSetsFor, weakestSection } from '@/store/selectors';
+import {
+  fullAttempts,
+  isPremium,
+  onTrial,
+  premiumUntil,
+  questionSetsFor,
+  simulationAccess,
+  TRYOUT_PREFIX,
+  weakestSection,
+} from '@/store/selectors';
 import { colors, fonts, jpFont, radius, shadow, space } from '@/theme/index';
 import type { AppContent, Meeting } from '@/types/content';
 import { router } from 'expo-router';
 import { Pressable, Text as RNText, StyleSheet, View } from 'react-native';
 
-const EXAM_NAME = { JFT: 'JFT-Basic', N4: 'JLPT N4' } as const;
 const SECTION_ICON: IconName[] = ['text', 'chatbubbles', 'headset', 'document-text'];
 
 /** Jumlah soal mini tes = huruf di fase itu, maksimal 10 (sama dengan buildQuiz). */
@@ -31,39 +49,75 @@ function phaseChar(content: AppContent, phase: number): string {
   return k?.char ?? '試';
 }
 
+/** Nama percobaan di riwayat (tryout per jenis dari versi lama tetap ditampilkan). */
+function attemptName(setId: string): string {
+  return setId.startsWith(TRYOUT_PREFIX) ? 'Tryout per jenis (versi lama)' : 'Simulasi lengkap JFT-Basic';
+}
+
 export default function TesScreen() {
   const { state } = useApp();
   const { content } = useContent();
   const toast = useToast();
-  const { exam, premium } = state.profile;
-  const set = questionSetsFor(content, exam)[0];
-  const canStart = canStartSimulation(state);
-  const last = state.attempts.find((a) => a.exam === exam);
+  const premium = isPremium(state);
+  const trialing = onTrial(state);
+  const until = premiumUntil(state);
+  const set = questionSetsFor(content, 'JFT')[0];
+  const access = simulationAccess(state);
+  const canStart = access !== 'none';
+  const tickets = state.entitlements.tickets;
+  const full = fullAttempts(state);
+  const last = full[0];
   const weak = weakestSection(state);
   const tests = content.meetings.filter((m) => m.kind === 'tes');
-  const name = EXAM_NAME[exam];
-  const max = exam === 'JFT' ? JFT.max : N4.total;
-  const pass = exam === 'JFT' ? JFT.pass : N4.pass;
+  const monthly = PREMIUM_PLANS[0];
 
   const start = () => {
-    if (!set) return toast(`Simulasi ${name} sedang disiapkan. Sementara berlatih dengan JFT-Basic.`);
-    router.push(canStart ? '/simulasi' : '/premium');
+    if (!set) return toast('Simulasi JFT-Basic sedang disiapkan.');
+    if (canStart) router.push('/simulasi');
+    else router.push('/tiket');
   };
 
   return (
     <ScreenTemplate edges={['top']} gap={space.md}>
-      <View style={{ gap: 4 }}>
-        <Text variant="h1" accessibilityRole="header">Tes</Text>
-        <Text tone="muted">Cek kesiapanmu. Tes selalu tanpa romaji dan arti.</Text>
+      <View style={styles.top}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text variant="h1" accessibilityRole="header">Simulasi Tes</Text>
+          <Text tone="muted">Cek kesiapanmu untuk JFT-Basic. Tes selalu tanpa romaji dan arti.</Text>
+        </View>
+        {/* chip tiket: jumlah tiket yang dimiliki + harga 1 tiket → beli tiket */}
+        <Pressable
+          onPress={() => router.push('/tiket')}
+          style={({ pressed }) => [styles.ticketChip, pressed && { transform: [{ scale: 0.96 }] }]}
+          accessibilityRole="button"
+          accessibilityLabel={`Tiket simulasi: ${tickets}. Harga ${rupiah(TICKET_PRICE)} per tiket. Ketuk untuk membeli`}>
+          <View style={styles.ticketRow}>
+            <RNText style={styles.ticketIcon}>🎟</RNText>
+            <RNText style={styles.ticketCount}>{tickets}</RNText>
+            <View style={styles.ticketPlus}>
+              <RNText style={styles.ticketPlusText}>+</RNText>
+            </View>
+          </View>
+          <RNText style={styles.ticketPrice}>{rupiah(TICKET_PRICE)}</RNText>
+        </Pressable>
       </View>
 
-      {/* ----- simulasi ----- */}
+      {premium ? (
+        <View style={styles.status}>
+          <Text variant="small" style={{ fontFamily: fonts.bold, color: colors.navy }}>
+            ✨ {trialing ? 'Trial Premium' : 'Premium'} aktif{until ? ` sampai ${formatTanggal(until.slice(0, 10))}` : ''} · simulasi tanpa tiket
+          </Text>
+        </View>
+      ) : null}
+
+      {/* ----- simulasi lengkap ----- */}
       <View style={styles.hero}>
         <RNText style={styles.heroBg}>模</RNText>
         <View style={styles.between}>
-          <RNText style={styles.heroLabel}>SIMULASI {name.toUpperCase()}</RNText>
+          <RNText style={styles.heroLabel}>SIMULASI LENGKAP JFT-BASIC</RNText>
           <View style={styles.heroPill}>
-            <RNText style={styles.heroPillText}>{premium ? 'Premium' : canStart ? 'Gratis 1×' : 'Jatah gratis habis'}</RNText>
+            <RNText style={styles.heroPillText}>
+              {access === 'premium' ? 'Premium' : access === 'free' ? 'Gratis 1×' : access === 'ticket' ? `🎟 ${tickets} tiket` : 'Butuh 1 tiket'}
+            </RNText>
           </View>
         </View>
         <RNText style={styles.heroTitle}>{set ? `${set.questions.length} soal · ${set.minutes} menit` : 'Bank soal sedang disiapkan'}</RNText>
@@ -78,36 +132,40 @@ export default function TesScreen() {
           </View>
         ) : null}
         <Pressable onPress={start} style={({ pressed }) => [styles.heroBtn, pressed && { transform: [{ translateY: 2 }] }]} accessibilityRole="button">
-          <RNText style={styles.heroBtnText}>{!set ? 'Belum tersedia' : canStart ? 'Mulai simulasi' : 'Buka dengan Premium'}</RNText>
+          <RNText style={styles.heroBtnText}>
+            {!set ? 'Belum tersedia' : access === 'ticket' ? 'Mulai simulasi · pakai 1 tiket' : canStart ? 'Mulai simulasi' : `Beli tiket · ${rupiah(TICKET_PRICE)}`}
+          </RNText>
         </Pressable>
       </View>
 
-      {!set && exam === 'N4' ? (
-        <Surface tone="warning">
-          <Text variant="small">
-            Penilaian N4: lulus jika total ≥ {N4.pass}/{N4.total} dan tiap bagian di atas batas minimal ({N4.sections[0].min}/{N4.sections[0].max} dan {N4.sections[1].min}/{N4.sections[1].max}). Bank soal belum tersedia.
-          </Text>
-        </Surface>
-      ) : null}
+      <View style={styles.info}>
+        <Text variant="small">
+          <Text variant="small" style={{ fontFamily: fonts.bold }}>Simulasi pertama gratis.</Text> Setelah itu{' '}
+          <Text variant="small" style={{ fontFamily: fonts.bold }}>1 tiket ({rupiah(TICKET_PRICE)}) = 1 kali simulasi lengkap</Text>. Beli tiket
+          lewat tombol 🎟 di kanan atas.{' '}
+          <Text variant="small" style={{ fontFamily: fonts.bold }}>Langganan {monthly.title.toLowerCase()}</Text> ({rupiah(monthly.price)}) =
+          simulasi tanpa batas tanpa tiket, plus pembahasan.
+        </Text>
+      </View>
 
-      {/* ----- hasil terakhir ----- */}
+      {/* ----- hasil terakhir (simulasi lengkap) ----- */}
       {last ? (
         <View style={styles.card}>
           <View style={styles.between}>
-            <Text variant="label">HASIL TERAKHIR</Text>
+            <Text variant="label">HASIL TERAKHIR · SIMULASI LENGKAP</Text>
             <Text variant="small" tone="muted" style={{ fontFamily: fonts.bold }}>{formatDate(new Date(last.at))}</Text>
           </View>
           <View style={styles.scoreRow}>
             <RNText style={styles.score}>{last.score}</RNText>
             <View style={{ flex: 1 }}>
               <View style={styles.scoreTrack}>
-                <View style={[styles.scoreFill, { width: `${Math.min(100, (last.score / max) * 100)}%`, backgroundColor: last.passed ? colors.green : colors.red }]} />
-                <View style={[styles.passLine, { left: `${(pass / max) * 100}%` }]} />
+                <View style={[styles.scoreFill, { width: `${Math.min(100, (last.score / JFT.max) * 100)}%`, backgroundColor: last.passed ? colors.green : colors.red }]} />
+                <View style={[styles.passLine, { left: `${(JFT.pass / JFT.max) * 100}%` }]} />
               </View>
               <View style={styles.scoreScale}>
                 <Text variant="small" tone="faint" style={{ fontSize: 10.5 }}>0</Text>
-                <Text variant="small" style={[styles.passLabel, { left: `${(pass / max) * 100}%` }]}>lulus {pass}</Text>
-                <Text variant="small" tone="faint" style={{ fontSize: 10.5 }}>{max}</Text>
+                <Text variant="small" style={[styles.passLabel, { left: `${(JFT.pass / JFT.max) * 100}%` }]}>lulus {JFT.pass}</Text>
+                <Text variant="small" tone="faint" style={{ fontSize: 10.5 }}>{JFT.max}</Text>
               </View>
             </View>
           </View>
@@ -116,20 +174,13 @@ export default function TesScreen() {
               <Text variant="small" tone="green" style={{ fontFamily: fonts.bold }}>Sudah di atas garis lulus ✓</Text>
             ) : (
               <>
-                Butuh <Text variant="small" tone="red" style={{ fontFamily: fonts.extrabold }}>+{pass - last.score}</Text> lagi.
+                Butuh <Text variant="small" tone="red" style={{ fontFamily: fonts.extrabold }}>+{JFT.pass - last.score}</Text> lagi.
               </>
             )}
             {weak ? ` Bagian terlemah: ${weak.name} (${weak.correct}/${weak.total}).` : ''}
           </Text>
         </View>
       ) : null}
-
-      <View style={styles.note}>
-        <Text variant="small" tone="faint" align="center">Simulasi mengikuti target ujianmu ({name}). </Text>
-        <Pressable onPress={() => router.push('/pengaturan')} accessibilityRole="link" hitSlop={8}>
-          <Text variant="small" tone="blue" style={{ fontFamily: fonts.bold }}>Ganti</Text>
-        </Pressable>
-      </View>
 
       {/* ----- mini tes ----- */}
       <Text variant="label" style={styles.ch}>MINI TES PER FASE</Text>
@@ -168,28 +219,36 @@ export default function TesScreen() {
             <RNText style={{ fontSize: 18 }}>⭐</RNText>
           </View>
           <View style={{ flex: 1 }}>
-            <RNText style={styles.promoTitle}>Premium · Rp 29.000/bln</RNText>
-            <RNText style={styles.promoSub}>Simulasi tanpa batas + pembahasan tiap soal</RNText>
+            <RNText style={styles.promoTitle}>Premium · {rupiah(monthly.price)}/bln</RNText>
+            <RNText style={styles.promoSub}>Simulasi lengkap tanpa tiket + pembahasan tiap soal</RNText>
           </View>
           <Icon name="chevron-forward" size={18} color="#FFFFFF" />
         </Pressable>
       ) : null}
 
-      {state.attempts.length > 1 ? (
+      {state.attempts.length > 0 ? (
         <>
-          <Text variant="label" style={styles.ch}>RIWAYAT SIMULASI</Text>
-          {state.attempts.map((a, i) => (
-            <Surface key={a.id} row gap={12}>
-              <View style={{ flex: 1 }}>
-                <Text variant="bodyBold">Simulasi #{state.attempts.length - i} · {EXAM_NAME[a.exam]}</Text>
-                <Text variant="small" tone="muted">{formatDate(new Date(a.at))} · benar {a.correct}/{a.total}</Text>
-              </View>
-              <View style={{ alignItems: 'flex-end', gap: 4 }}>
-                <Text variant="h2">{a.score}</Text>
-                <Pill text={a.passed ? 'Lulus' : 'Belum'} tone={a.passed ? 'green' : 'red'} />
-              </View>
-            </Surface>
-          ))}
+          <Text variant="label" style={styles.ch}>RIWAYAT SIMULASI TES</Text>
+          {state.attempts.map((a) => {
+            const tryout = a.questionSetId.startsWith(TRYOUT_PREFIX);
+            const pct = a.total ? Math.round((a.correct / a.total) * 100) : 0;
+            return (
+              <Surface key={a.id} row gap={12}>
+                <View style={{ flex: 1 }}>
+                  <Text variant="bodyBold">{attemptName(a.questionSetId)}</Text>
+                  <Text variant="small" tone="muted">{formatDate(new Date(a.at))} · benar {a.correct}/{a.total}</Text>
+                </View>
+                <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                  <Text variant="h2">{tryout ? `${pct}%` : a.score}</Text>
+                  {tryout ? (
+                    <Pill text={pct >= 80 ? 'Kuat' : 'Ulangi'} tone={pct >= 80 ? 'green' : 'red'} />
+                  ) : (
+                    <Pill text={a.passed ? 'Lulus' : 'Belum'} tone={a.passed ? 'green' : 'red'} />
+                  )}
+                </View>
+              </Surface>
+            );
+          })}
         </>
       ) : null}
     </ScreenTemplate>
@@ -198,6 +257,24 @@ export default function TesScreen() {
 
 const styles = StyleSheet.create({
   ch: { marginTop: 6 },
+  top: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  ticketChip: {
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderWidth: 1.5,
+    borderColor: colors.red,
+    borderRadius: 16,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    gap: 1,
+    ...shadow.sh1,
+  },
+  ticketRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  ticketIcon: { fontSize: 16, lineHeight: 20 },
+  ticketCount: { fontFamily: fonts.extrabold, fontSize: 16, color: colors.ink },
+  ticketPlus: { width: 18, height: 18, borderRadius: 9, backgroundColor: colors.red, alignItems: 'center', justifyContent: 'center', marginLeft: 2 },
+  ticketPlusText: { fontFamily: fonts.extrabold, fontSize: 13, lineHeight: 16, color: '#FFFFFF' },
+  ticketPrice: { fontFamily: fonts.bold, fontSize: 10.5, color: colors.red },
   between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   hero: { borderRadius: 24, backgroundColor: colors.red, padding: 16, gap: 8, overflow: 'hidden', ...shadow.sh2 },
   heroBg: { position: 'absolute', right: -6, bottom: -40, fontFamily: jpFont, fontSize: 130, fontWeight: '900', color: 'rgba(255,255,255,0.08)' },
@@ -240,4 +317,6 @@ const styles = StyleSheet.create({
   star: { width: 38, height: 38, borderRadius: 12, backgroundColor: colors.gold, alignItems: 'center', justifyContent: 'center' },
   promoTitle: { fontFamily: fonts.extrabold, fontSize: 14, color: '#FFFFFF' },
   promoSub: { fontFamily: fonts.regular, fontSize: 11.5, color: 'rgba(255,255,255,0.7)' },
+  status: { backgroundColor: '#FFF1C9', borderWidth: 1, borderColor: colors.gold, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8 },
+  info: { backgroundColor: '#FFF6DF', borderWidth: 1, borderColor: '#F8E7B8', borderRadius: 14, padding: 12 },
 });

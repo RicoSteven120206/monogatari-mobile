@@ -1,4 +1,6 @@
+// Pintu masuk molecules: import { ListRow, TopBar } from '@/components/molecules'
 export { CloseButton } from './CloseButton';
+export { EnergyPill, type EnergyPillProps } from './EnergyPill';
 export { ListRow, type ListRowProps, type ListRowStatus } from './ListRow';
 export { OptionItem, type OptionItemProps } from './OptionItem';
 export { PhaseGrid, type PhaseGridProps } from './PhaseGrid';

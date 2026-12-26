@@ -1,13 +1,26 @@
+// LAYAR LATIHAN SINGKAT sesudah cerita — 4 tipe soal seperti monogatari_2.apk:
+// pilih arti → dengar → pilih balasan → susun kalimat. Soal dibuat dari isi cerita
+// (lib/storyPractice.ts). Setiap jawaban langsung diberi umpan balik.
+// Selesai → (pertama kali) kenalan dengan flashcard, atau kembali ke Beranda.
+// v4.8: layar selesai merinci cerita + hasil tiap tipe latihan + sesi hari ini.
+// v6.1 — DUA MODE:
+//   /latihan/<pertemuan>?pertemuan=1 : LATIHAN PERTEMUAN, langkah 3 dari materi dasar → cerita → latihan.
+//       Soal: huruf/kanji + kosakata + soal dari cerita (lib/storyPractice.ts buildMeetingPractice).
+//       Selesai → pertemuan dicatat selesai & kartu baru masuk flashcard (completeMeeting).
+//   /latihan/<cerita>                : latihan cerita saja (baca ulang cerita yang pertemuannya sudah selesai).
+
 import { Button, JpText, Surface, Text } from '@/components/atoms';
-import { TopBar } from '@/components/molecules';
-import { DoneList, FinishHeader, QuestionCard, scoreTone, SessionTracker, StampCard } from '@/components/organisms';
+import { StatTile, TopBar } from '@/components/molecules';
+import { DoneList, DoneSeal, FinishHeader, QuestionCard, scoreTone, SessionTracker, StampCard, type DoneItem } from '@/components/organisms';
 import { ScreenTemplate, SessionTemplate } from '@/components/templates';
 import { useContent } from '@/hooks/useContent';
 import { useStudyTimer } from '@/hooks/useStudyTimer';
+import { cardIdsForMeeting, findMeeting } from '@/lib/cards';
 import { speakJa } from '@/lib/speech';
-import { buildStoryPractice, PRACTICE_LABEL, type ArrangePractice, type Practice } from '@/lib/storyPractice';
+import { buildMeetingPractice, buildStoryPractice, PRACTICE_LABEL, type ArrangePractice, type Practice } from '@/lib/storyPractice';
 import { useApp } from '@/store/AppStore';
-import { firstStoryStamp, todaySession } from '@/store/progressSelectors';
+import { firstMeetingStamp, firstStoryStamp, meetingLabel, todaySession } from '@/store/progressSelectors';
+import { firstFlashcardReady, flashcardOwed, meetingStage, storyForMeeting } from '@/store/selectors';
 import { colors, fonts, radius } from '@/theme/index';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -16,12 +29,17 @@ import { Pressable, Text as RNText, StyleSheet, View } from 'react-native';
 
 export default function LatihanScreen() {
   useStudyTimer();
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const { state } = useApp();
+  const { id, pertemuan } = useLocalSearchParams<{ id: string; pertemuan?: string }>();
+  const { state, completeMeeting, completeStory } = useApp();
   const { content } = useContent();
-  const story = content.stories.find((s) => s.id === id);
+  // mode pertemuan: id = id pertemuan; mode cerita: id = id cerita
+  const meeting = pertemuan === '1' ? findMeeting(content, id ?? '') : undefined;
+  const story = meeting ? storyForMeeting(content, meeting.id) : content.stories.find((s) => s.id === id);
 
-  const [items] = useState<Practice[]>(() => (story ? buildStoryPractice(content, story) : []));
+  const [items] = useState<Practice[]>(() =>
+    meeting ? buildMeetingPractice(content, meeting, story) : story ? buildStoryPractice(content, story) : [],
+  );
+  const [wasDone] = useState(() => !!(meeting && state.meetingsDone[meeting.id]));
   const [qi, setQi] = useState(0);
   const [picked, setPicked] = useState<number | null>(null);
   const [arranged, setArranged] = useState<number[]>([]); // indeks potongan yang sudah dipilih
@@ -38,17 +56,103 @@ export default function LatihanScreen() {
     if (q?.kind === 'dengar' && q.audio) speakJa(q.audio);
   }, [q]);
 
-  if (!story || items.length === 0) {
+  // latihan selesai → mode pertemuan: pertemuan selesai (kartu baru dibuat) & cerita tercatat dibaca
+  useEffect(() => {
+    if (!done || !meeting) return;
+    if (story && !state.storiesDone[story.id]) completeStory(story.id);
+    completeMeeting(meeting.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [done]);
+
+  // ----- mode pertemuan: langkah sebelumnya belum dikerjakan -----
+  if (meeting && !wasDone && !done) {
+    const stage = meetingStage(state, content, meeting);
+    if (stage === 'materi' || (stage === 'cerita' && story)) {
+      return (
+        <ScreenTemplate header={<TopBar title={`Latihan · ${meeting.title}`} onBack={close} />}>
+          <Surface tone="warning">
+            <Text variant="h3">Belum waktunya latihan</Text>
+            <Text variant="small" tone="muted">
+              {stage === 'materi' ? 'Baca materi dasar dulu, lalu cerita, baru latihan.' : `Baca cerita "${story?.title}" dulu, baru latihan.`}
+            </Text>
+          </Surface>
+          {stage === 'materi' ? (
+            <Button title="Baca materi dasar" onPress={() => router.replace(`/materi/${meeting.id}`)} />
+          ) : story ? (
+            <Button title={`Baca cerita: ${story.title}`} onPress={() => router.replace({ pathname: '/cerita/[id]', params: { id: story.id, m: meeting.id } })} />
+          ) : null}
+        </ScreenTemplate>
+      );
+    }
+  }
+
+  if ((!story && !meeting) || items.length === 0) {
     return (
       <ScreenTemplate header={<TopBar title="Latihan" onBack={close} />}>
-        <Text>Latihan untuk cerita "{id}" tidak tersedia.</Text>
+        <Text>Latihan untuk "{id}" tidak tersedia.</Text>
       </ScreenTemplate>
     );
   }
 
-  // ----- selesai -----
-  if (done) {
-    const firstFlashcard = !state.tutorialDone && Object.keys(state.cards).length > 0;
+  // ----- selesai · mode pertemuan -----
+  if (done && meeting) {
+    const firstFlashcard = firstFlashcardReady(state, content);
+    const owed = flashcardOwed(state, content);
+    const session = todaySession(state, content);
+    const label = meetingLabel(content, meeting);
+    const newCards = cardIdsForMeeting(content, meeting.id).length;
+    const stamp = firstMeetingStamp(state, !wasDone);
+    const kanaNew = meeting.kanaIds.map((k) => content.kana[k]).filter(Boolean);
+    const wordsNew = meeting.wordIds.map((w) => content.words[w]).filter(Boolean);
+    const doneItems: DoneItem[] = [
+      {
+        title: 'Materi dasar',
+        detail: `${kanaNew.length} ${kanaNew.some((k) => k.script === 'kanji') ? 'kanji' : 'huruf'} baru: ${kanaNew.map((k) => k.char).join(' ')}${wordsNew.length ? ` · ${wordsNew.length} kosakata` : ''}`,
+      },
+      ...(story ? [{ title: `Cerita · ${story.title}`, detail: `${story.lines.length} kalimat dibaca` }] : []),
+      {
+        title: `Latihan · ${items.length} soal`,
+        detail: [...new Set(items.map((it) => PRACTICE_LABEL[it.kind].toLowerCase()))].join(' · '),
+        score: `${correct}/${items.length}`,
+        scoreTone: scoreTone(correct, items.length),
+      },
+    ];
+    return (
+      <ScreenTemplate
+        footer={
+          <>
+            {firstFlashcard ? <Button title="Kenalan dengan flashcard" onPress={() => router.replace('/flashcard')} /> : null}
+            {!firstFlashcard && owed ? <Button title="Ulang kartu baru di flashcard" onPress={() => router.replace('/flashcard')} /> : null}
+            <Button title="Kembali ke Beranda" kind={firstFlashcard || owed ? 'secondary' : 'primary'} onPress={() => router.dismissTo('/')} />
+          </>
+        }>
+        <FinishHeader
+          kind="pertemuan"
+          tag={label.toUpperCase()}
+          title={`${label.split(' · ')[0]} selesai!`}
+          sub={story ? 'Materi dasar → cerita → latihan, semua beres.' : 'Materi dasar → latihan, semua beres.'}
+          art={<DoneSeal />}
+        />
+        <DoneList title="Isi pertemuan ini · semua ✓" items={doneItems} />
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          {newCards > 0 && !wasDone ? <StatTile value={`+${newCards}`} label="kartu baru masuk flashcard" /> : null}
+          <StatTile value={`${correct}/${items.length}`} label="soal benar" tone="green" />
+        </View>
+        {firstFlashcard ? (
+          <Surface tone="warning">
+            <Text variant="small">Hari pertama: sekarang kenalan dengan flashcard. Mulai besok, flashcard dikerjakan paling awal.</Text>
+          </Surface>
+        ) : null}
+        <SessionTracker session={session} />
+        {stamp ? <StampCard stamp={stamp} /> : null}
+      </ScreenTemplate>
+    );
+  }
+
+  // ----- selesai · mode cerita -----
+  if (done && story) {
+    // v6: hari pertama → setelah cerita & latihan, kenalan dengan flashcard
+    const firstFlashcard = firstFlashcardReady(state, content);
     const session = todaySession(state, content);
     const allDone = session.total > 0 && session.done === session.total;
     const stamp = firstStoryStamp(state, story.id);
@@ -99,7 +203,7 @@ export default function LatihanScreen() {
 
   return (
     <SessionTemplate
-      title={`Latihan · ${PRACTICE_LABEL[q.kind]}`}
+      title={`Latihan · ${PRACTICE_LABEL[q.kind]}${meeting ? ` · ${meeting.title}` : ''}`}
       onClose={close}
       progress={qi / items.length}
       right={

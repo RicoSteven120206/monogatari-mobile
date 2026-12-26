@@ -1,3 +1,6 @@
+// RINGKASAN PROGRES & SESI HARI INI (v4.8) — fungsi murni, dipakai tab Progres,
+// halaman Kosakata / Huruf, dan semua layar "selesai".
+
 import { dayKey } from '@/lib/date';
 import { MASTERED_STABILITY } from '@/lib/fsrs';
 import type { AppContent, Meeting } from '@/types/content';
@@ -63,7 +66,7 @@ export function categoryStats(s: AppState, content: AppContent): CategoryStat[] 
       jp: '漢字',
       total: Math.max(1, kanjiList.length),
       ...kanji,
-      sub: kanji.learning + kanji.mature > 0 ? `${kanjiList.map((k) => k.char).join(' ')}` : `${kanjiList.map((k) => k.char).join(' · ')} di fase 3`,
+      sub: kanji.learning + kanji.mature > 0 ? `${kanjiList.map((k) => k.char).join(' ')}` : `${kanjiList.map((k) => k.char).join(' · ')} di Fase Lanjut`,
     },
     { key: 'kata', label: 'Kosakata', jp: 'ことば', total: Math.max(1, words.length), ...vocab, sub: `${vocab.learning + vocab.mature} kata jadi kartu` },
   ];
@@ -141,10 +144,10 @@ export function meetingLabel(content: AppContent, m: Meeting): string {
 }
 
 // ---------- sesi hari ini ----------
-export type SessionStepKey = 'flashcard' | 'pertemuan' | 'cerita';
+export type SessionStepKey = 'flashcard' | 'pertemuan' | 'materi' | 'cerita' | 'latihan';
 export type SessionStep = {
   key: SessionStepKey;
-  icon: string;               // 覚 / 物 / 話
+  icon: string;               // 覚 / 物 / 話 / 練 / 試
   title: string;
   detail: string;
   status: 'done' | 'next' | 'todo' | 'skip';
@@ -152,8 +155,9 @@ export type SessionStep = {
 export type TodaySession = { steps: SessionStep[]; done: number; total: number };
 
 /**
- * Siklus harian: 1 Flashcard → 2 Pertemuan (materi + kuis + latihan) atau mini tes → 3 Cerita (+ latihan).
- * "skip" = tidak ada untuk hari ini (mis. hari pertama belum ada kartu, atau pertemuan hari ini tanpa cerita).
+ * Siklus harian (v6.1): 1 Flashcard → 2 Materi dasar → 3 Cerita → 4 Latihan (satu pertemuan),
+ * atau 1 Flashcard → 2 Mini tes.
+ * "skip" = tidak ada untuk hari ini (mis. hari pertama belum ada kartu, atau pertemuan tanpa cerita).
  */
 export function todaySession(s: AppState, content: AppContent, now: Date = new Date()): TodaySession {
   const today = dayKey(now);
@@ -167,28 +171,34 @@ export function todaySession(s: AppState, content: AppContent, now: Date = new D
       : act?.fcDone
         ? { key: 'flashcard', icon: '覚', title: 'Flashcard', detail: `${act.reviews} kartu diulang`, status: 'done' }
         : { key: 'flashcard', icon: '覚', title: 'Flashcard', detail: fc.kind === 'todo' ? `${fc.plan.sessionIds.length} kartu` : 'siap', status: 'next' };
-
-  // 2. pertemuan / mini tes
-  const doneToday = content.meetings.filter((m) => s.meetingsDone[m.id] === today);
-  const lastDone = doneToday[doneToday.length - 1];
-  const next = nextMeeting(s, content);
   const fcClear = fcStep.status === 'done' || fcStep.status === 'skip';
-  const mStep: SessionStep = lastDone
-    ? { key: 'pertemuan', icon: lastDone.kind === 'tes' ? '試' : '物', title: meetingLabel(content, lastDone), detail: lastDone.kind === 'tes' ? 'mini tes' : 'materi · kuis · latihan', status: 'done' }
-    : next
-      ? { key: 'pertemuan', icon: next.kind === 'tes' ? '試' : '物', title: meetingLabel(content, next), detail: next.kind === 'tes' ? 'mini tes' : 'materi · kuis · latihan', status: fcClear ? 'next' : 'todo' }
-      : { key: 'pertemuan', icon: '物', title: 'Pertemuan', detail: 'semua pertemuan selesai', status: 'skip' };
 
-  // 3. cerita dari pertemuan hari ini
-  const story = doneToday.map((m) => storyForMeeting(content, m.id)).find(Boolean) ?? (next ? storyForMeeting(content, next.id) : undefined);
-  const storyDoneToday = story ? s.storiesDone[story.id] === today : false;
-  const sStep: SessionStep = !story
-    ? { key: 'cerita', icon: '話', title: 'Cerita', detail: 'tidak ada cerita hari ini', status: 'skip' }
-    : storyDoneToday
-      ? { key: 'cerita', icon: '話', title: `Cerita · ${story.title}`, detail: 'cerita + latihan', status: 'done' }
-      : { key: 'cerita', icon: '話', title: `Cerita · ${story.title}`, detail: 'cerita + latihan', status: mStep.status === 'done' ? 'next' : 'todo' };
+  // 2. pertemuan hari ini: yang terakhir selesai hari ini, atau pertemuan berikutnya
+  const doneToday = content.meetings.filter((m) => s.meetingsDone[m.id] === today);
+  const m = doneToday[doneToday.length - 1] ?? nextMeeting(s, content);
 
-  const steps = [fcStep, mStep, sStep];
+  let rest: SessionStep[];
+  if (!m) {
+    rest = [{ key: 'pertemuan', icon: '物', title: 'Pertemuan', detail: 'semua pertemuan selesai', status: 'skip' }];
+  } else if (m.kind === 'tes') {
+    rest = [{ key: 'pertemuan', icon: '試', title: m.title, detail: 'mini tes', status: s.meetingsDone[m.id] ? 'done' : 'todo' }];
+  } else {
+    const done = !!s.meetingsDone[m.id];
+    const story = storyForMeeting(content, m.id);
+    const label = meetingLabel(content, m);
+    rest = [
+      { key: 'materi', icon: '物', title: `Materi dasar · ${label}`, detail: 'huruf & kosakata baru', status: done || s.basicsDone[m.id] ? 'done' : 'todo' },
+      story
+        ? { key: 'cerita', icon: '話', title: `Cerita · ${story.title}`, detail: 'baca percakapan pendek', status: done || s.storiesDone[story.id] ? 'done' : 'todo' }
+        : { key: 'cerita', icon: '話', title: 'Cerita', detail: 'pertemuan ini tanpa cerita', status: 'skip' },
+      { key: 'latihan', icon: '練', title: 'Latihan', detail: 'soal huruf, kosakata & cerita', status: done ? 'done' : 'todo' },
+    ];
+  }
+  // langkah berikutnya: yang pertama belum selesai (setelah flashcard beres)
+  const first = rest.find((x) => x.status === 'todo');
+  if (first && fcClear) first.status = 'next';
+
+  const steps = [fcStep, ...rest];
   const counted = steps.filter((x) => x.status !== 'skip');
   return { steps, done: counted.filter((x) => x.status === 'done').length, total: counted.length };
 }

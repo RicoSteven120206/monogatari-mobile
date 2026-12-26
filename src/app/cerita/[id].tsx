@@ -1,3 +1,14 @@
+// LAYAR CERITA (visual novel) — v4.8:
+// - ilustrasi di atas, kotak dialog ± setengah layar di bawah dengan tombol ‹ dan Lanjut
+// - ketuk kata berwarna untuk arti singkat (WordSheet)
+// - tombol Detail → papan penjelasan kalimat (Panduan / Alternatif / Budaya, data/storyGuides.ts)
+// - akhir Part: ringkasan kata, lalu LATIHAN SINGKAT 4 tipe (app/latihan/[id].tsx)
+// Ilustrasi bawaan (StoryScene) dipakai jika admin belum mengunggah gambar.
+// v6.1: cerita adalah LANGKAH 2 dari satu pertemuan (materi dasar → cerita → latihan).
+//   - terbuka setelah materi dasar pertemuannya dibaca (basicsDone), tidak perlu menunggu pertemuan selesai
+//   - pertemuan belum selesai → akhir cerita: "Lanjut ke latihan" → latihan pertemuan
+//     (app/latihan/[id].tsx?pertemuan=1). Pertemuan sudah selesai (baca ulang) → latihan cerita saja.
+
 import { Button, JpText, Pill, Surface, Text } from '@/components/atoms';
 import { TopBar } from '@/components/molecules';
 import { DialogBox, LineDetailSheet, StoryScene, WordSheet } from '@/components/organisms';
@@ -17,7 +28,7 @@ import { View } from 'react-native';
 
 export default function CeritaScreen() {
   useStudyTimer();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id } = useLocalSearchParams<{ id: string; m?: string }>();
   const { state, completeStory } = useApp();
   const { content } = useContent();
   const story = content.stories.find((s) => s.id === id);
@@ -37,16 +48,27 @@ export default function CeritaScreen() {
     );
   }
 
-  if (!state.meetingsDone[story.unlockAfterMeetingId]) {
-    const m = content.meetings.find((x) => x.id === story.unlockAfterMeetingId);
+  const meetingId = story.unlockAfterMeetingId;
+  const meetingDone = !!state.meetingsDone[meetingId];
+  // v6.1: cukup materi dasar pertemuannya sudah dibaca
+  if (!meetingDone && !state.basicsDone[meetingId]) {
+    const m = content.meetings.find((x) => x.id === meetingId);
     return (
       <ScreenTemplate header={<TopBar title={story.title} onBack={close} />}>
         <Surface tone="warning">
-          <Text>🔒 Terbuka setelah pertemuan {m?.title ?? story.unlockAfterMeetingId} selesai.</Text>
+          <Text>🔒 Terbuka setelah materi dasar {m?.title ?? meetingId} dibaca.</Text>
         </Surface>
+        <Button title="Baca materi dasar" onPress={() => router.replace(`/materi/${meetingId}`)} />
       </ScreenTemplate>
     );
   }
+
+  // pertemuan belum selesai → lanjut ke latihan pertemuan; baca ulang → latihan cerita saja
+  const toPractice = () => {
+    completeStory(story.id);
+    if (meetingDone) router.replace(`/latihan/${story.id}`);
+    else router.replace({ pathname: '/latihan/[id]', params: { id: meetingId, pertemuan: '1' } });
+  };
 
   // ----- akhir Part -----
   if (line >= story.lines.length) {
@@ -56,7 +78,7 @@ export default function CeritaScreen() {
         header={<TopBar title={`${story.title} · Part ${story.part}`} onBack={close} backIcon="close" />}
         footer={
           <>
-            <Button title="Lanjut ke latihan singkat" onPress={() => { completeStory(story.id); router.replace(`/latihan/${story.id}`); }} />
+            <Button title={meetingDone ? 'Lanjut ke latihan cerita' : 'Lanjut ke latihan ›'} onPress={toPractice} />
             <Button title="Nanti saja, kembali ke Beranda" kind="secondary" onPress={() => { completeStory(story.id); router.dismissTo('/'); }} />
           </>
         }>

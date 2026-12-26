@@ -1,3 +1,4 @@
+import { readToken, readUser } from '../api/backendV1';
 import { configureApiClient } from '../api/client';
 import { api } from '../api/endpoints';
 import { ApiError, errorOf } from '../api/errors';
@@ -50,18 +51,41 @@ function throwIfInvalid(errors: FieldErrors) {
 }
 
 // ---------- aksi akun ----------
+/** Login ke backend; mengembalikan JSON mentah respons login. */
+async function requestLogin(email: string, password: string): Promise<unknown> {
+  try {
+    return await api.loginJson(email, password);
+  } catch (e) {
+    // 422 = backend meminta format lain (form OAuth2 FastAPI) → coba sekali lagi
+    if (e instanceof ApiError && e.status === 422) return api.loginForm(email, password);
+    throw e;
+  }
+}
+
+async function saveTokenFrom(body: unknown): Promise<void> {
+  const token = readToken(body);
+  if (!token) throw errorOf('unknown', 'Server tidak mengirim token login. Hubungi tim backend.');
+  await setToken(token);
+}
+
 export async function login(email: string, password: string): Promise<UserDto> {
   throwIfInvalid(validateLogin(email, password));
-  const res = await api.login({ email: email.trim().toLowerCase(), password });
-  await setToken(res.token);
-  return res.user;
+  const mail = email.trim().toLowerCase();
+  const res = await requestLogin(mail, password);
+  await saveTokenFrom(res);
+  return readUser(res, mail);
 }
 
 export async function register(name: string, email: string, password: string): Promise<UserDto> {
   throwIfInvalid(validateRegister(name, email, password));
-  const res = await api.register({ name: name.trim(), email: email.trim().toLowerCase(), password });
-  await setToken(res.token);
-  return res.user;
+  const mail = email.trim().toLowerCase();
+  const res = await api.register(name.trim(), mail, password);
+  if (readToken(res)) {
+    await saveTokenFrom(res);
+    return readUser(res, mail);
+  }
+  // backend hanya membuat akun tanpa token → langsung login
+  return login(mail, password);
 }
 
 /** Keluar: beri tahu server (jika bisa), lalu hapus token di HP. */

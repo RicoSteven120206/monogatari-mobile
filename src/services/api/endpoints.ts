@@ -1,66 +1,78 @@
+// Daftar semua endpoint backend dalam satu tempat.
+// v5 (opsi B): memakai backend tim (Node.js/Fastify /api/v1). Alamatnya ada di backendV1.ts.
+// v5.3: body register & login sama persis dengan Swagger (video 17 Des 14:07).
+// Endpoint yang belum ada di backend tim (konten sekaligus, sinkron, pembayaran)
+// langsung menolak dengan error 'unsupported' TANPA memanggil server,
+// sampai BACKEND_FEATURES di backendV1.ts diubah menjadi true.
+
+import { BACKEND_FEATURES, profileBody, readMe, V1 } from './backendV1';
 import { apiRequest } from './client';
+import { errorOf } from './errors';
 import type {
-    AuthResponse,
-    CheckoutRequest,
-    CheckoutResponse,
-    ContentBundleDto,
-    ContentVersionResponse,
-    LoginRequest,
-    MeResponse,
-    PaymentStatusDto,
-    PlanDto,
-    ProfileDto,
-    ProgressResponse,
-    RegisterRequest,
-    SubscriptionDto,
-    SyncRequest,
-    SyncResponse,
+  CheckoutRequest,
+  CheckoutResponse,
+  ContentBundleDto,
+  ContentVersionResponse,
+  MeResponse,
+  PaymentStatusDto,
+  PlanDto,
+  ProfileDto,
+  ProgressResponse,
+  SyncRequest,
+  SyncResponse,
 } from './types';
 
+const unsupported = <T>(): Promise<T> => Promise.reject(errorOf('unsupported'));
+
 export const api = {
-  // ----- Auth -----
-  login: (body: LoginRequest) =>
-    apiRequest<AuthResponse>('/auth/login', { method: 'POST', body, auth: false }),
+  // ----- Server -----
+  health: () => apiRequest<unknown>(V1.health, { auth: false, timeoutMs: 8_000 }),
 
-  register: (body: RegisterRequest) =>
-    apiRequest<AuthResponse>('/auth/register', { method: 'POST', body, auth: false }),
+  // ----- Auth (bentuk JSON mentah; dibaca oleh authService lewat backendV1.ts) -----
+  loginJson: (email: string, password: string) =>
+    apiRequest<unknown>(V1.login, { method: 'POST', body: { email, password }, auth: false }),
 
-  logout: () =>
-    apiRequest<void>('/auth/logout', { method: 'POST' }),
+  /** Login gaya OAuth2 FastAPI (form username + password). Dipakai jika loginJson ditolak 422. */
+  loginForm: (email: string, password: string) =>
+    apiRequest<unknown>(V1.login, { method: 'POST', form: { username: email, password }, auth: false }),
+
+  /** Body PERSIS sesuai Swagger: { name, email, password }. Jangan tambah field lain:
+   *  backend bisa gagal (500) jika menerima field yang tidak dikenal. */
+  register: (name: string, email: string, password: string) =>
+    apiRequest<unknown>(V1.register, { method: 'POST', body: { name, email, password }, auth: false }),
+
+  logout: () => (BACKEND_FEATURES.logout ? apiRequest<void>('/v1/auth/logout', { method: 'POST' }) : Promise.resolve()),
 
   // ----- Akun -----
-  me: () =>
-    apiRequest<MeResponse>('/me'),
+  me: async (): Promise<MeResponse> => readMe(await apiRequest<unknown>(V1.me)),
 
-  updateProfile: (body: ProfileDto) =>
-    apiRequest<ProfileDto>('/me/profile', { method: 'PUT', body }),
+  updateProfile: (body: ProfileDto) => apiRequest<unknown>(V1.profile, { method: 'PATCH', body: profileBody(body) }),
 
-  subscription: () =>
-    apiRequest<SubscriptionDto>('/me/subscription'),
-
-  progress: () =>
-    apiRequest<ProgressResponse>('/me/progress'),
-
-  // ----- Konten (dari admin) -----
+  // ----- Konten sekaligus (belum ada di backend tim) -----
   contentVersion: () =>
-    apiRequest<ContentVersionResponse>('/content/version', { auth: false }),
+    BACKEND_FEATURES.contentBundle ? apiRequest<ContentVersionResponse>('/v1/content/version', { auth: false }) : unsupported<ContentVersionResponse>(),
 
   content: (version: number) =>
-    apiRequest<ContentBundleDto>('/content', { auth: false, query: { version }, timeoutMs: 60_000 }),
+    BACKEND_FEATURES.contentBundle
+      ? apiRequest<ContentBundleDto>('/v1/content', { auth: false, query: { version }, timeoutMs: 60_000 })
+      : unsupported<ContentBundleDto>(),
 
-  // ----- Sinkron progres -----
+  // ----- Sinkron progres (belum ada di backend tim) -----
   sync: (body: SyncRequest) =>
-    apiRequest<SyncResponse>('/sync', { method: 'POST', body, timeoutMs: 30_000 }),
+    BACKEND_FEATURES.sync ? apiRequest<SyncResponse>('/v1/sync', { method: 'POST', body, timeoutMs: 30_000 }) : unsupported<SyncResponse>(),
 
-  // ----- Pembayaran (sandbox) -----
-  plans: () =>
-    apiRequest<PlanDto[]>('/plans', { auth: false }),
+  progress: () => (BACKEND_FEATURES.sync ? apiRequest<ProgressResponse>('/v1/me/progress') : unsupported<ProgressResponse>()),
+
+  // ----- Pembayaran (belum ada di backend tim) -----
+  plans: () => (BACKEND_FEATURES.payments ? apiRequest<PlanDto[]>('/v1/plans', { auth: false }) : unsupported<PlanDto[]>()),
 
   checkout: (body: CheckoutRequest) =>
-    apiRequest<CheckoutResponse>('/checkout', { method: 'POST', body }),
+    BACKEND_FEATURES.payments ? apiRequest<CheckoutResponse>('/v1/checkout', { method: 'POST', body }) : unsupported<CheckoutResponse>(),
 
   paymentStatus: (paymentId: string) =>
-    apiRequest<PaymentStatusDto>(`/payments/${encodeURIComponent(paymentId)}`),
+    BACKEND_FEATURES.payments
+      ? apiRequest<PaymentStatusDto>(`/v1/payments/${encodeURIComponent(paymentId)}`)
+      : unsupported<PaymentStatusDto>(),
 };
 
 export type Api = typeof api;
