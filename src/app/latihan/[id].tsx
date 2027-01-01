@@ -1,13 +1,17 @@
 // LAYAR LATIHAN SINGKAT sesudah cerita — 4 tipe soal seperti monogatari_2.apk:
 // pilih arti → dengar → pilih balasan → susun kalimat. Soal dibuat dari isi cerita
 // (lib/storyPractice.ts). Setiap jawaban langsung diberi umpan balik.
-// Selesai → (pertama kali) kenalan dengan flashcard, atau kembali ke Beranda.
+// Selesai → lanjut ke pertemuan berikutnya (maks. 3 per hari) atau kembali ke Beranda.
 // v4.8: layar selesai merinci cerita + hasil tiap tipe latihan + sesi hari ini.
 // v6.1 — DUA MODE:
 //   /latihan/<pertemuan>?pertemuan=1 : LATIHAN PERTEMUAN, langkah 3 dari materi dasar → cerita → latihan.
 //       Soal: huruf/kanji + kosakata + soal dari cerita (lib/storyPractice.ts buildMeetingPractice).
 //       Selesai → pertemuan dicatat selesai & kartu baru masuk flashcard (completeMeeting).
 //   /latihan/<cerita>                : latihan cerita saja (baca ulang cerita yang pertemuannya sudah selesai).
+// v7: - soal huruf/kosakata yang SALAH di latihan pertemuan dicatat → kartunya diberi nilai "Lupa"
+//       sehingga muncul paling depan di flashcard interaktif BESOK (bukan hari ini).
+//     - tidak ada lagi "Kenalan dengan flashcard" di hari pertama.
+//     - layar selesai: tombol "Lanjut ke Pertemuan berikutnya" selama target 3 pertemuan hari ini belum tercapai.
 
 import { Button, JpText, Surface, Text } from '@/components/atoms';
 import { StatTile, TopBar } from '@/components/molecules';
@@ -16,21 +20,23 @@ import { ScreenTemplate, SessionTemplate } from '@/components/templates';
 import { useContent } from '@/hooks/useContent';
 import { useStudyTimer } from '@/hooks/useStudyTimer';
 import { cardIdsForMeeting, findMeeting } from '@/lib/cards';
+import { practiceCardId } from '@/lib/flashQuiz';
+import { Rating } from '@/lib/fsrs';
 import { speakJa } from '@/lib/speech';
 import { buildMeetingPractice, buildStoryPractice, PRACTICE_LABEL, type ArrangePractice, type Practice } from '@/lib/storyPractice';
 import { useApp } from '@/store/AppStore';
 import { firstMeetingStamp, firstStoryStamp, meetingLabel, todaySession } from '@/store/progressSelectors';
-import { firstFlashcardReady, flashcardOwed, meetingStage, storyForMeeting } from '@/store/selectors';
+import { meetingLock, MEETINGS_PER_DAY, meetingsDoneToday, meetingStage, nextMeeting, storyForMeeting } from '@/store/selectors';
 import { colors, fonts, radius } from '@/theme/index';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, Text as RNText, StyleSheet, View } from 'react-native';
 
 
 export default function LatihanScreen() {
   useStudyTimer();
   const { id, pertemuan } = useLocalSearchParams<{ id: string; pertemuan?: string }>();
-  const { state, completeMeeting, completeStory } = useApp();
+  const { state, completeMeeting, completeStory, reviewCard } = useApp();
   const { content } = useContent();
   // mode pertemuan: id = id pertemuan; mode cerita: id = id cerita
   const meeting = pertemuan === '1' ? findMeeting(content, id ?? '') : undefined;
@@ -47,6 +53,7 @@ export default function LatihanScreen() {
   const [results, setResults] = useState<boolean[]>([]); // benar/salah per soal
   const correct = results.filter(Boolean).length;
   const [done, setDone] = useState(false);
+  const missed = useRef(new Set<string>()); // id kartu dari soal yang salah (mode pertemuan)
 
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
   const q = items[qi];
@@ -61,6 +68,8 @@ export default function LatihanScreen() {
     if (!done || !meeting) return;
     if (story && !state.storiesDone[story.id]) completeStory(story.id);
     completeMeeting(meeting.id);
+    // soal yang salah → kartunya "Lupa" → muncul paling depan di flashcard besok
+    if (!wasDone) for (const cid of missed.current) reviewCard(cid, Rating.Again);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [done]);
 
@@ -96,10 +105,12 @@ export default function LatihanScreen() {
 
   // ----- selesai · mode pertemuan -----
   if (done && meeting) {
-    const firstFlashcard = firstFlashcardReady(state, content);
-    const owed = flashcardOwed(state, content);
     const session = todaySession(state, content);
     const label = meetingLabel(content, meeting);
+    const nextM = nextMeeting(state, content);
+    const nextOpen = !!nextM && !meetingLock(state, content, nextM).locked;
+    const doneToday = Math.min(MEETINGS_PER_DAY, meetingsDoneToday(state));
+    const targetMet = doneToday >= MEETINGS_PER_DAY;
     const newCards = cardIdsForMeeting(content, meeting.id).length;
     const stamp = firstMeetingStamp(state, !wasDone);
     const kanaNew = meeting.kanaIds.map((k) => content.kana[k]).filter(Boolean);
@@ -121,9 +132,13 @@ export default function LatihanScreen() {
       <ScreenTemplate
         footer={
           <>
-            {firstFlashcard ? <Button title="Kenalan dengan flashcard" onPress={() => router.replace('/flashcard')} /> : null}
-            {!firstFlashcard && owed ? <Button title="Ulang kartu baru di flashcard" onPress={() => router.replace('/flashcard')} /> : null}
-            <Button title="Kembali ke Beranda" kind={firstFlashcard || owed ? 'secondary' : 'primary'} onPress={() => router.dismissTo('/')} />
+            {nextM && nextOpen ? (
+              <Button
+                title={`Lanjut ke ${meetingLabel(content, nextM).split(' · ')[0]} (${doneToday + 1}/${MEETINGS_PER_DAY})`}
+                onPress={() => router.replace(`/materi/${nextM.id}`)}
+              />
+            ) : null}
+            <Button title="Kembali ke Beranda" kind={nextM && nextOpen ? 'secondary' : 'primary'} onPress={() => router.dismissTo('/')} />
           </>
         }>
         <FinishHeader
@@ -138,11 +153,13 @@ export default function LatihanScreen() {
           {newCards > 0 && !wasDone ? <StatTile value={`+${newCards}`} label="kartu baru masuk flashcard" /> : null}
           <StatTile value={`${correct}/${items.length}`} label="soal benar" tone="green" />
         </View>
-        {firstFlashcard ? (
-          <Surface tone="warning">
-            <Text variant="small">Hari pertama: sekarang kenalan dengan flashcard. Mulai besok, flashcard dikerjakan paling awal.</Text>
-          </Surface>
-        ) : null}
+        <Surface tone={targetMet ? 'success' : 'info'}>
+          <Text variant="small">
+            {targetMet
+              ? `Target hari ini tercapai: ${MEETINGS_PER_DAY} pertemuan. Besok mulai dengan flashcard interaktif dari soal-soal hari ini.`
+              : `${doneToday} dari ${MEETINGS_PER_DAY} pertemuan hari ini selesai.${missed.current.size > 0 && !wasDone ? ` ${missed.current.size} soal yang salah jadi flashcard prioritas besok.` : ''}`}
+          </Text>
+        </Surface>
         <SessionTracker session={session} />
         {stamp ? <StampCard stamp={stamp} /> : null}
       </ScreenTemplate>
@@ -151,8 +168,6 @@ export default function LatihanScreen() {
 
   // ----- selesai · mode cerita -----
   if (done && story) {
-    // v6: hari pertama → setelah cerita & latihan, kenalan dengan flashcard
-    const firstFlashcard = firstFlashcardReady(state, content);
     const session = todaySession(state, content);
     const allDone = session.total > 0 && session.done === session.total;
     const stamp = firstStoryStamp(state, story.id);
@@ -160,8 +175,7 @@ export default function LatihanScreen() {
       <ScreenTemplate
         footer={
           <>
-            {firstFlashcard ? <Button title="Kenalan dengan flashcard" onPress={() => router.replace('/flashcard')} /> : null}
-            <Button title="Kembali ke Beranda" kind={firstFlashcard ? 'secondary' : 'primary'} onPress={() => router.dismissTo('/')} />
+            <Button title="Kembali ke Beranda" onPress={() => router.dismissTo('/')} />
             <Pressable onPress={() => router.replace('/progres')} accessibilityRole="link" style={{ alignSelf: 'center', padding: 6 }}>
               <Text variant="bodyBold" tone="muted">Lihat progres</Text>
             </Pressable>
@@ -260,6 +274,10 @@ export default function LatihanScreen() {
           onSelect={(i) => {
             setPicked(i);
             setResults((r) => [...r, i === q.answerIndex]);
+            if (meeting && i !== q.answerIndex) {
+              const cid = practiceCardId(content, meeting, q.textJp);
+              if (cid) missed.current.add(cid);
+            }
             speakJa(q.speak);
           }}
         />

@@ -10,7 +10,10 @@
     "backgroundColor": "#FBF8F3",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "id.jpengu.monogatari"
+      "bundleIdentifier": "id.jpengu.monogatari",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "id.jpengu.monogatari",

@@ -1,6 +1,13 @@
+// TEMPLATE: kerangka layar biasa.
+// Area aman (notch/status bar) + latar kertas + lebar maksimal 480 px (nyaman di web)
+// + header tetap di atas (opsional) + isi yang bisa digulir + footer tetap di bawah (opsional).
+// v7: layar otomatis menghindari keyboard (KeyboardAvoidingView). Saat keyboard terbuka, isi layar
+//     mengecil sehingga kolom input & footer tetap terlihat di atas keyboard.
+//     scrollRef (opsional) dipakai layar yang perlu menggulir ke kolom yang sedang diisi.
+
 import { colors, size, space } from '@/theme/index';
-import type { ReactNode } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import type { ReactNode, Ref } from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 
 export type ScreenTemplateProps = {
@@ -12,6 +19,10 @@ export type ScreenTemplateProps = {
   edges?: Edge[];
   background?: string;
   gap?: number;
+  /** v7: false = jangan menggeser layar saat keyboard terbuka (default true) */
+  avoidKeyboard?: boolean;
+  /** v7: ref ke ScrollView isi layar, untuk scrollTo() ke kolom yang sedang diisi */
+  scrollRef?: Ref<ScrollViewInstance>;
 };
 
 export function ScreenTemplate({
@@ -22,23 +33,30 @@ export function ScreenTemplate({
   edges = ['top', 'bottom'],
   background = colors.paper,
   gap = space.md + 2,
+  avoidKeyboard = true,
+  scrollRef,
 }: ScreenTemplateProps) {
+  const kbEnabled = avoidKeyboard && Platform.OS !== 'web';
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: background }]} edges={edges}>
-      <View style={styles.column}>
-        {header ? <View style={styles.header}>{header}</View> : null}
-        {scroll ? (
-          <ScrollView
-            style={styles.flex}
-            contentContainerStyle={[styles.content, { gap }]}
-            keyboardShouldPersistTaps="handled">
-            {children}
-          </ScrollView>
-        ) : (
-          <View style={[styles.flex, styles.content, { gap }]}>{children}</View>
-        )}
-        {footer ? <View style={styles.footer}>{footer}</View> : null}
-      </View>
+      <KeyboardAvoidingView style={styles.flex} behavior={kbEnabled ? 'padding' : undefined} enabled={kbEnabled}>
+        <View style={styles.column}>
+          {header ? <View style={styles.header}>{header}</View> : null}
+          {scroll ? (
+            <ScrollView
+              ref={scrollRef}
+              style={styles.flex}
+              contentContainerStyle={[styles.content, { gap }]}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag">
+              {children}
+            </ScrollView>
+          ) : (
+            <View style={[styles.flex, styles.content, { gap }]}>{children}</View>
+          )}
+          {footer ? <View style={styles.footer}>{footer}</View> : null}
+        </View>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }

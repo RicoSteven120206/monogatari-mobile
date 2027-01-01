@@ -1,13 +1,19 @@
+// ORGANISM: tab bawah "melayang" berbentuk kapsul (bulat), terinspirasi gaya Instagram terbaru.
+// - bar putih sudut bulat penuh, diberi jarak dari tepi kiri/kanan/bawah (tidak menempel)
+// - tiap tab: ikon kanji (物 Belajar · 試 Simulasi · 進 Progres · 私 Profil) + teks keterangan di bawahnya
+// - tab aktif diberi latar kapsul merah muda, ikon & teks merah
+// Dipasang lewat prop `tabBar` dari <Tabs> expo-router.
+
 import { colors, fonts, jpFont, size } from '@/theme/index';
 import type { BottomTabBarProps } from 'expo-router/tabs';
 import { Pressable, Text as RNText, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 /** Kanji ikon per nama rute. */
-const KANJI: Record<string, string> = { index: '物', tes: '試', progres: '進' };
+const KANJI: Record<string, string> = { index: '物', tes: '試', progres: '進', profil: '私' };
 
 /** Jarak bar dari tepi layar. */
-const MARGIN_X = 16;
+const MARGIN_X = 14;
 const MARGIN_BOTTOM = 10;
 
 export function AppTabBar({ state, descriptors, emitter, navigateToTab }: BottomTabBarProps) {

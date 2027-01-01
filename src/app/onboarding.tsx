@@ -1,18 +1,21 @@
 // LAYAR ONBOARDING — sama dengan monogatari_2.apk:
-//   sambutan → (Buat akun / Masuk, boleh "Coba dulu tanpa akun") → target ujian → sumber belajar
+//   sambutan → (Buat akun / Masuk, boleh "Coba dulu tanpa akun") → sumber belajar (+ asal LPK)
 //   → jadwal belajar (hari, jam, tanggal ujian) → intro 4 layar → Beranda.
-// v6: target hanya JFT-Basic (JLPT N4 dihapus) · langkah sumber belajar punya kolom
-//     "Asal LPK" (opsional).
-// ?step=target  : dipakai setelah layar Buat akun / Masuk.
-// ?edit=1       : dari Pengaturan, hanya target + jadwal, tanpa intro.
+// v6  : langkah sumber belajar punya kolom "Asal LPK" (opsional).
+// v6.1: langkah "Apa targetmu?" DIHAPUS — Monogatari hanya untuk JFT-Basic (exam selalu 'JFT').
+// v7  : kolom "Nama LPK" HANYA muncul saat pilihan "LPK / sekolah bahasa" dicentang (di dalam kartunya).
+//       Pilihan sumber belajar berbentuk kartu berikon. Tanggal ujian dipilih dari kalender (ExamDateSheet).
+//       Versi DEMO: pop up trial ikut ditawarkan setelah intro (supaya bisa dicoba tanpa server).
+//       Paket 2: intro "Siklus belajar" menjelaskan 3 pertemuan per hari & flashcard interaktif mulai hari kedua.
+// ?step=target  : dipakai setelah layar Buat akun / Masuk (langsung ke sumber belajar).
+// ?edit=1       : dari Pengaturan, hanya jadwal, tanpa intro.
 
-import { Button, Chip, JpText, ProgressBar, Text } from '@/components/atoms';
-import { OptionItem } from '@/components/molecules';
+import { Button, Chip, Icon, JpText, ProgressBar, Text, type IconName } from '@/components/atoms';
+import { ExamDateField, ExamDateSheet } from '@/components/organisms';
 import { ScreenTemplate } from '@/components/templates';
-import { formatTanggal, isValidDayKey } from '@/lib/date';
+import { ENV } from '@/config/env';
 import { useApp } from '@/store/AppStore';
 import { colors, fonts, radius } from '@/theme/index';
-import type { ExamType } from '@/types/content';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Image, Pressable, StyleSheet, TextInput, View } from 'react-native';
@@ -20,30 +23,34 @@ import { Image, Pressable, StyleSheet, TextInput, View } from 'react-native';
 const studyNihongo = require('../../assets/img/study_nihongo.webp');
 const studyWoman = require('../../assets/img/study_woman.webp');
 
-type Step = 'welcome' | 'target' | 'sumber' | 'jadwal' | 'intro';
-
-const TARGETS: { exam: ExamType; title: string; sub: string }[] = [
-  { exam: 'JFT', title: 'JFT-Basic', sub: 'Tes komputer, jadwal hampir tiap bulan · skor 10–250, lulus A2 di 200' },
+type Step = 'welcome' | 'sumber' | 'jadwal' | 'intro';
+const LPK = 'LPK / sekolah bahasa';
+const SOURCES: { label: string; icon: IconName }[] = [
+  { label: 'Belajar mandiri', icon: 'leaf-outline' },
+  { label: LPK, icon: 'school-outline' },
+  { label: 'Kursus online', icon: 'laptop-outline' },
+  { label: 'Buku (mis. Irodori)', icon: 'book-outline' },
+  { label: 'YouTube / media sosial', icon: 'logo-youtube' },
+  { label: 'Belum mulai', icon: 'time-outline' },
 ];
-const SOURCES = ['LPK / sekolah bahasa', 'Kursus online', 'Buku (mis. Irodori)', 'YouTube / media sosial', 'Belajar mandiri', 'Belum mulai'];
 const DAYS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
 const TIMES = ['06.00', '12.00', '19.00', '21.00'];
 
 export default function OnboardingScreen() {
   const params = useLocalSearchParams<{ edit?: string; step?: string }>();
   const editing = params.edit === '1';
-  const { state, updateProfile } = useApp();
+  const { state, updateProfile, offerTrial } = useApp();
   const p = state.profile;
 
-  const [step, setStep] = useState<Step>(editing || params.step === 'target' ? 'target' : 'welcome');
+  const [step, setStep] = useState<Step>(editing ? 'jadwal' : params.step === 'target' || params.step === 'sumber' ? 'sumber' : 'welcome');
   const [intro, setIntro] = useState(0);
-  const [exam, setExam] = useState<ExamType>('JFT');
   const [sources, setSources] = useState<string[]>(p.sources ?? []);
   const [lpk, setLpk] = useState(p.lpk ?? '');
   const [days, setDays] = useState<string[]>(p.studyDays ?? []);
   const [time, setTime] = useState<string | null>(p.studyTime ?? null);
-  const [examDate, setExamDate] = useState(p.examDate ?? '');
-  const dateOk = examDate === '' || isValidDayKey(examDate);
+  const [examDate, setExamDate] = useState<string | null>(p.examDate ?? null);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const fromLpk = sources.includes(LPK);
 
   // akun lama yang sudah pernah onboarding (mis. baru masuk di HP baru) langsung ke Beranda
   if (!editing && p.onboarded && step !== 'intro') return <Redirect href="/" />;
@@ -52,12 +59,13 @@ export default function OnboardingScreen() {
 
   const saveProfile = () =>
     updateProfile({
-      exam,
+      exam: 'JFT',
       sources,
-      lpk: lpk.trim() ? lpk.trim() : null,
+      // nama LPK hanya disimpan jika pilihan LPK dicentang
+      lpk: fromLpk && lpk.trim() ? lpk.trim() : null,
       studyDays: days,
       studyTime: time,
-      examDate: examDate === '' ? null : examDate,
+      examDate,
     });
 
   const finishJadwal = () => {
@@ -68,17 +76,19 @@ export default function OnboardingScreen() {
 
   const finishIntro = () => {
     updateProfile({ onboarded: true, introDone: true, startedAt: new Date().toISOString() });
+    // versi DEMO tanpa server: tawarkan trial di sini supaya pop up bisa diuji
+    if (ENV.demo) offerTrial();
     router.replace('/');
   };
 
-  // bilah atas APK: tombol kembali + progres langkah (1/3, 2/3, 3/3)
+  // bilah atas APK: tombol kembali + progres langkah (1/2, 2/2)
   const header = (n: number, onBack: () => void) => (
     <View style={styles.top}>
       <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="Kembali" hitSlop={10} style={styles.back}>
         <Text variant="h2" tone="muted">‹</Text>
       </Pressable>
       <View style={{ flex: 1 }}>
-        <ProgressBar value={n / 3} height={6} />
+        <ProgressBar value={n / 2} height={6} />
       </View>
     </View>
   );
@@ -92,7 +102,7 @@ export default function OnboardingScreen() {
           <>
             <Button title="Mulai sekarang" onPress={() => router.push({ pathname: '/masuk', params: { mode: 'daftar', next: 'onb' } })} />
             <Button title="Saya sudah punya akun" kind="secondary" onPress={() => router.push({ pathname: '/masuk', params: { mode: 'masuk', next: 'onb' } })} />
-            <Text variant="small" tone="faint" align="center">Gratis · ± 15 menit per hari</Text>
+            <Text variant="small" tone="faint" align="center">Gratis · 3 pertemuan per hari</Text>
           </>
         }>
         <View style={styles.welcome}>
@@ -116,66 +126,68 @@ export default function OnboardingScreen() {
     );
   }
 
-  // ----- 2. target ujian -----
-  if (step === 'target') {
-    return (
-      <ScreenTemplate
-        header={header(1, () => (editing || router.canGoBack() ? router.back() : setStep('welcome')))}
-        footer={<Button title="Lanjut" onPress={() => setStep(editing ? 'jadwal' : 'sumber')} />}>
-        <Text variant="h1">Apa targetmu?</Text>
-        <Text tone="muted">Materi, cerita, dan Simulasi Tes di Monogatari disiapkan untuk ujian JFT-Basic.</Text>
-        {TARGETS.map((t) => (
-          <OptionItem key={t.exam} text={t.title} subtitle={t.sub} selected={exam === t.exam} onPress={() => setExam(t.exam)} />
-        ))}
-        <Text variant="small" tone="faint" align="center">JFT-Basic dipakai untuk visa Tokutei Ginou (SSW).</Text>
-      </ScreenTemplate>
-    );
-  }
-
-  // ----- 3. sumber belajar -----
+  // ----- 2. sumber belajar -----
   if (step === 'sumber') {
     return (
-      <ScreenTemplate header={header(2, () => setStep('target'))} footer={<Button title="Lanjut" onPress={() => setStep('jadwal')} />}>
-        <Text variant="h1">Sekarang kamu belajar dari mana?</Text>
+      <ScreenTemplate
+        header={header(1, () => (router.canGoBack() ? router.back() : setStep('welcome')))}
+        footer={<Button title="Lanjut" onPress={() => setStep('jadwal')} />}
+        gap={10}>
+        <Text variant="h1">Kamu belajar dari mana?</Text>
         <Text tone="muted">Monogatari melengkapi sumber belajar utamamu. Boleh pilih lebih dari satu.</Text>
-        <View style={styles.chips}>
-          {SOURCES.map((s) => (
-            <Chip key={s} label={s} selected={sources.includes(s)} onPress={() => setSources(toggle(sources, s))} />
-          ))}
-        </View>
+        {SOURCES.map((s) => {
+          const on = sources.includes(s.label);
+          const isLpk = s.label === LPK;
+          return (
+            <View key={s.label} style={[styles.opt, on && styles.optOn]}>
+              <Pressable
+                onPress={() => setSources(toggle(sources, s.label))}
+                style={styles.optRow}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: on }}
+                accessibilityLabel={s.label}>
+                <View style={[styles.optIcon, on && { backgroundColor: colors.redSoft }]}>
+                  <Icon name={s.icon} size={18} color={on ? colors.red : colors.ink2} />
+                </View>
+                <Text variant="bodyBold" style={{ flex: 1 }}>{s.label}</Text>
+                <View style={[styles.box, on && styles.boxOn]}>{on ? <Icon name="checkmark" size={15} color="#FFFFFF" /> : null}</View>
+              </Pressable>
 
-        <Text variant="label" style={styles.ch}>ASAL LPK (OPSIONAL)</Text>
-        <TextInput
-          value={lpk}
-          onChangeText={setLpk}
-          placeholder="Contoh: LPK Sakura Bandung"
-          placeholderTextColor={colors.placeholder}
-          maxLength={80}
-          autoCapitalize="words"
-          returnKeyType="done"
-          style={styles.input}
-          accessibilityLabel="Nama LPK, opsional"
-        />
-        <Text variant="small" tone="faint">
-          {sources.includes('LPK / sekolah bahasa')
-            ? 'Isi nama LPK-mu supaya kami bisa menyesuaikan materi. Boleh dikosongkan.'
-            : 'Kalau kamu belajar di LPK, tulis namanya di sini. Boleh dikosongkan.'}
-        </Text>
+              {isLpk && on ? (
+                <View style={styles.lpk}>
+                  <Text variant="label" tone="red">NAMA LPK (OPSIONAL)</Text>
+                  <TextInput
+                    value={lpk}
+                    onChangeText={setLpk}
+                    placeholder="Contoh: LPK Sakura Bandung"
+                    placeholderTextColor={colors.placeholder}
+                    maxLength={80}
+                    autoCapitalize="words"
+                    returnKeyType="done"
+                    style={styles.input}
+                    accessibilityLabel="Nama LPK, opsional"
+                  />
+                  <Text variant="small" tone="faint">Membantu kami menyesuaikan materi. Boleh dikosongkan.</Text>
+                </View>
+              ) : null}
+            </View>
+          );
+        })}
       </ScreenTemplate>
     );
   }
 
-  // ----- 4. jadwal belajar -----
+  // ----- 3. jadwal belajar -----
   if (step === 'jadwal') {
     return (
       <ScreenTemplate
-        header={header(3, () => setStep(editing ? 'target' : 'sumber'))}
-        footer={<Button title={editing ? 'Simpan' : 'Selesai'} onPress={finishJadwal} disabled={!dateOk} />}>
+        header={header(2, () => (editing ? (router.canGoBack() ? router.back() : router.replace('/pengaturan')) : setStep('sumber')))}
+        footer={<Button title={editing ? 'Simpan' : 'Selesai'} onPress={finishJadwal} />}>
         <View style={styles.row}>
           <Image source={studyWoman} style={styles.miniPic} resizeMode="contain" accessibilityIgnoresInvertColors />
           <Text variant="h1" style={{ flex: 1 }}>Jadwal belajarmu</Text>
         </View>
-        <Text tone="muted">Sekitar 15 menit per hari. Bisa diubah kapan saja di Pengaturan.</Text>
+        <Text tone="muted">Target 3 pertemuan per hari (± 35 menit). Bisa diubah kapan saja di Pengaturan.</Text>
 
         <Text variant="label" style={styles.ch}>HARI BELAJAR</Text>
         <View style={styles.chips}>
@@ -192,26 +204,25 @@ export default function OnboardingScreen() {
         </View>
 
         <Text variant="label" style={styles.ch}>TANGGAL UJIAN (OPSIONAL)</Text>
-        <TextInput
-          value={examDate}
-          onChangeText={(t) => setExamDate(t.trim())}
-          placeholder="TAHUN-BULAN-TANGGAL, mis. 2027-03-14"
-          placeholderTextColor={colors.placeholder}
-          keyboardType="numbers-and-punctuation"
-          maxLength={10}
-          style={[styles.input, !dateOk && { borderColor: colors.red }]}
-          accessibilityLabel="Tanggal ujian"
-        />
-        {!dateOk ? <Text variant="small" tone="red">Tanggal belum benar. Contoh: 2027-03-14</Text> : null}
-        {examDate && dateOk ? <Text variant="small" tone="green">Ujian: {formatTanggal(examDate)}</Text> : null}
+        <ExamDateField value={examDate} onPress={() => setCalendarOpen(true)} />
         <Text variant="small" tone="muted">
           Kalau sudah ada tanggal ujian, jadwal ulang kartu bisa disesuaikan supaya semua sempat diulang sebelum hari H (fitur premium).
         </Text>
+
+        <ExamDateSheet
+          visible={calendarOpen}
+          value={examDate}
+          onClose={() => setCalendarOpen(false)}
+          onPick={(key) => {
+            setExamDate(key);
+            setCalendarOpen(false);
+          }}
+        />
       </ScreenTemplate>
     );
   }
 
-  // ----- 5. intro 4 layar -----
+  // ----- 4. intro 4 layar -----
   const last = intro === INTRO.length - 1;
   return (
     <ScreenTemplate
@@ -270,7 +281,7 @@ const INTRO: (() => React.ReactNode)[] = [
       </Card>
       <Card><JpText size={16} style={{ color: colors.red, fontWeight: '700' }}>ひらがな · hiragana</JpText><Text variant="small" tone="muted">Huruf dasar. Fase 1 hanya memakai hiragana.</Text></Card>
       <Card><JpText size={16} style={{ color: colors.blue, fontWeight: '700' }}>カタカナ · katakana</JpText><Text variant="small" tone="muted">Untuk kata serapan dan nama negara. Masuk di fase 2.</Text></Card>
-      <Card><JpText size={16} style={{ color: colors.green, fontWeight: '700' }}>漢字 · kanji</JpText><Text variant="small" tone="muted">Huruf bergambar yang punya arti. Masuk di fase 3, selalu dengan cara baca di atasnya.</Text></Card>
+      <Card><JpText size={16} style={{ color: colors.green, fontWeight: '700' }}>漢字 · kanji</JpText><Text variant="small" tone="muted">Huruf bergambar yang punya arti. Mulai di Fase Lanjut (A1–A2), selalu dengan cara baca di atasnya.</Text></Card>
     </>
   ),
   () => (
@@ -299,11 +310,12 @@ const INTRO: (() => React.ReactNode)[] = [
   () => (
     <>
       <Text variant="h1">Siklus belajar setiap hari</Text>
-      <Text tone="muted">± 15 menit. Pengulangan inilah yang membuat materi menempel.</Text>
+      <Text tone="muted">Target 3 pertemuan per hari. Pengulangan inilah yang membuat materi menempel.</Text>
       {[
-        ['覚', '1 · Flashcard', 'Mengingat lagi materi kemarin dan sebelumnya, tepat sebelum kamu lupa.'],
-        ['物', '2 · Baca materi', 'Huruf baru, lalu cerita pendek yang langsung memakainya.'],
-        ['練', '3 · Latihan', 'Soal singkat dari cerita. Kata-katanya jadi kartu untuk besok.'],
+        ['覚', '1 · Flashcard interaktif', 'Soal singkat dari latihan sebelumnya, tepat sebelum kamu lupa. Mulai hari kedua.'],
+        ['物', '2 · Materi dasar', 'Huruf baru dan kosakatanya, lengkap dengan suara cara bacanya.'],
+        ['話', '3 · Cerita', 'Percakapan pendek yang langsung memakai huruf & kata tadi.'],
+        ['練', '4 · Latihan', 'Soal huruf, kosakata, dan cerita. Soal yang salah muncul lagi di flashcard besok.'],
       ].map(([ic, t, s]) => (
         <Card key={t}>
           <View style={styles.row}>
@@ -312,8 +324,7 @@ const INTRO: (() => React.ReactNode)[] = [
           </View>
         </Card>
       ))}
-      <Tip><Text variant="small">Hari pertama belum ada kartu untuk diulang, jadi urutannya: baca materi → latihan → cerita → kenalan flashcard. Mulai hari kedua, flashcard selalu dikerjakan lebih dulu.</Text></Tip>
-      <Tip><Text variant="small">⚡ Membuka 1 pertemuan baru memakai 1 energi. Akun gratis dapat 2 energi setiap hari; Premium tanpa batas.</Text></Tip>
+      <Tip><Text variant="small">Langkah 2–4 = satu pertemuan, diulang sampai 3 pertemuan per hari. Hari pertama belum ada flashcard; mulai hari kedua, flashcard interaktif selalu dikerjakan lebih dulu.</Text></Tip>
     </>
   ),
 ];
@@ -332,6 +343,13 @@ const styles = StyleSheet.create({
   tags: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6, marginTop: 4 },
   tag: { backgroundColor: '#F2EEE5', borderRadius: 99, paddingHorizontal: 10, paddingVertical: 4 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  opt: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 12 },
+  optOn: { borderWidth: 2, borderColor: colors.red, paddingHorizontal: 13, paddingVertical: 11 },
+  optRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  optIcon: { width: 34, height: 34, borderRadius: 11, backgroundColor: colors.muted, alignItems: 'center', justifyContent: 'center' },
+  box: { width: 24, height: 24, borderRadius: 8, borderWidth: 2, borderColor: colors.line2, alignItems: 'center', justifyContent: 'center' },
+  boxOn: { backgroundColor: colors.red, borderColor: colors.red },
+  lpk: { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.line, gap: 7 },
   ch: { marginTop: 10 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   miniPic: { width: 64, height: 64 },

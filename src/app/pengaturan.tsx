@@ -6,21 +6,24 @@
 // premium mode uji, dan reset data. Di versi production bagian ini tidak ada.
 // v5: bagian SERVER → layar "Tes koneksi backend" (muncul jika server dipakai, atau di versi demo).
 // v5.5: bagian SUARA → layar "Suara Jepang" (pilih suara Jepang di HP & kecepatan).
-// v6: target hanya JFT-Basic · kolom Asal LPK · status Premium/trial dari isPremium ·
-//     Alat demo: isi ulang energi.
+// v6: kolom Asal LPK · status Premium/trial dari isPremium · Alat demo: isi ulang energi.
+// v6.1: pilihan target dihapus (hanya JFT-Basic) · energi di-hold → teks & tombol energi disembunyikan ·
+//       LANGGANAN menampilkan sisa tiket simulasi.
+// v7: tanggal ujian dipilih dari kalender (ExamDateSheet) dan langsung tersimpan; tidak diketik lagi.
+//     Kolom Asal LPK hanya tampil jika sumber belajar "LPK / sekolah bahasa" dipilih (atau sudah terisi).
 
 import { Button, Chip, Surface, Text } from '@/components/atoms';
 import { TopBar } from '@/components/molecules';
-import { SyncStatusCard } from '@/components/organisms';
+import { ExamDateField, ExamDateSheet, SyncStatusCard } from '@/components/organisms';
 import { ScreenTemplate } from '@/components/templates';
 import { ENV } from '@/config/env';
-import { PREMIUM_PLANS, rupiah } from '@/config/pricing';
+import { ENERGY_ENABLED, PREMIUM_PLANS, rupiah } from '@/config/pricing';
 import { useAuth } from '@/hooks/useAuth';
 import { useContent } from '@/hooks/useContent';
 import { useSync } from '@/hooks/useSync';
 import { useToast } from '@/hooks/useToast';
 import { appInfo, checkUpdateNow } from '@/lib/appInfo';
-import { formatTanggal, isValidDayKey } from '@/lib/date';
+import { formatTanggal } from '@/lib/date';
 import { SPEEDS, useJapaneseVoices } from '@/lib/speech';
 import { useApp } from '@/store/AppStore';
 import { energyLeft, energyMax, helpLevel, isPremium, onTrial, premiumUntil } from '@/store/selectors';
@@ -58,8 +61,9 @@ export default function PengaturanScreen() {
   const auth = useAuth();
   const toast = useToast();
   const { profile } = state;
-  const [examDate, setExamDate] = useState(profile.examDate ?? '');
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [lpk, setLpk] = useState(profile.lpk ?? '');
+  const showLpk = (profile.sources ?? []).includes('LPK / sekolah bahasa') || !!profile.lpk;
   const premium = isPremium(state);
   const trialing = onTrial(state);
   const until = premiumUntil(state);
@@ -67,13 +71,12 @@ export default function PengaturanScreen() {
   const [checking, setChecking] = useState(false);
   const info = appInfo();
   const jaVoice = useJapaneseVoices();
-  const dateOk = examDate === '' || isValidDayKey(examDate);
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
-  const saveDate = () => {
-    if (!dateOk) return;
-    updateProfile({ examDate: examDate === '' ? null : examDate });
-    toast(examDate ? `Tanggal ujian disimpan: ${formatTanggal(examDate)}` : 'Tanggal ujian dikosongkan');
+  const saveDate = (key: string | null) => {
+    setCalendarOpen(false);
+    updateProfile({ examDate: key });
+    toast(key ? `Tanggal ujian disimpan: ${formatTanggal(key)}` : 'Tanggal ujian dikosongkan');
   };
 
   const logout = () => {
@@ -121,9 +124,9 @@ export default function PengaturanScreen() {
           <Text variant="small" tone="muted">
             {premium
               ? until
-                ? `Sampai ${formatTanggal(until.slice(0, 10))} · energi tanpa batas`
-                : 'Energi tanpa batas & semua Simulasi Tes'
-              : `⚡ ${Number.isFinite(energy) ? energy : 0}/${energyMax(state)} energi hari ini · Premium mulai ${rupiah(PREMIUM_PLANS[0].price)}/bln`}
+                ? `Sampai ${formatTanggal(until.slice(0, 10))} · simulasi tanpa batas`
+                : 'Simulasi lengkap tanpa batas & pembahasan'
+              : `${ENERGY_ENABLED ? `⚡ ${Number.isFinite(energy) ? energy : 0}/${energyMax(state)} energi hari ini · ` : ''}🎟 ${state.entitlements.tickets} tiket · Premium mulai ${rupiah(PREMIUM_PLANS[0].price)}/bln`}
           </Text>
         </View>
         <Text variant="h3" tone="faint">›</Text>
@@ -131,41 +134,27 @@ export default function PengaturanScreen() {
 
       <Text variant="label" style={styles.ch}>PROFIL</Text>
       <Surface gap={8}>
-        <Text variant="small" tone="muted">Target</Text>
-        <View style={styles.chips}>
-          <Chip label="JFT-Basic" selected onPress={() => updateProfile({ exam: 'JFT' })} />
-        </View>
-        <Text variant="small" tone="faint">Materi dan Simulasi Tes disiapkan untuk JFT-Basic.</Text>
+        {showLpk ? (
+          <>
+            <Text variant="small" tone="muted">Asal LPK (opsional)</Text>
+            <TextInput
+              value={lpk}
+              onChangeText={setLpk}
+              onEndEditing={() => updateProfile({ lpk: lpk.trim() ? lpk.trim() : null })}
+              onBlur={() => updateProfile({ lpk: lpk.trim() ? lpk.trim() : null })}
+              placeholder="Contoh: LPK Sakura Bandung"
+              placeholderTextColor={colors.placeholder}
+              maxLength={80}
+              autoCapitalize="words"
+              accessibilityLabel="Asal LPK, opsional"
+              style={styles.input}
+            />
+          </>
+        ) : null}
 
-        <Text variant="small" tone="muted" style={styles.mt}>Asal LPK (opsional)</Text>
-        <TextInput
-          value={lpk}
-          onChangeText={setLpk}
-          onEndEditing={() => updateProfile({ lpk: lpk.trim() ? lpk.trim() : null })}
-          onBlur={() => updateProfile({ lpk: lpk.trim() ? lpk.trim() : null })}
-          placeholder="Contoh: LPK Sakura Bandung"
-          placeholderTextColor={colors.placeholder}
-          maxLength={80}
-          autoCapitalize="words"
-          accessibilityLabel="Asal LPK, opsional"
-          style={styles.input}
-        />
-
-        <Text variant="small" tone="muted" style={styles.mt}>Tanggal ujian</Text>
-        <TextInput
-          value={examDate}
-          onChangeText={setExamDate}
-          placeholder="TTTT-BB-HH, contoh 2027-03-14"
-          placeholderTextColor={colors.placeholder}
-          keyboardType="numbers-and-punctuation"
-          maxLength={10}
-          accessibilityLabel="Tanggal ujian"
-          style={[styles.input, !dateOk && styles.inputErr]}
-        />
-        {!dateOk ? <Text variant="small" tone="danger">Format tanggal: TTTT-BB-HH</Text> : null}
-        <Pressable onPress={saveDate} accessibilityRole="button" hitSlop={8} style={{ alignSelf: 'flex-start' }}>
-          <Text variant="small" tone="blue" style={{ fontFamily: fonts.bold }}>Simpan tanggal</Text>
-        </Pressable>
+        <Text variant="small" tone="muted" style={showLpk ? styles.mt : undefined}>Tanggal ujian</Text>
+        <ExamDateField value={profile.examDate ?? null} onPress={() => setCalendarOpen(true)} />
+        <ExamDateSheet visible={calendarOpen} value={profile.examDate ?? null} onClose={() => setCalendarOpen(false)} onPick={saveDate} />
 
         <Text variant="small" tone="muted" style={styles.mt}>Target belajar harian</Text>
         <View style={styles.chips}>
@@ -242,21 +231,25 @@ export default function PengaturanScreen() {
               {'\n'}Kanal: {info.channel} · Sumber: {info.source}
             </Text>
             <Text variant="small">
-              {ENV.skipWait ? '⏩ Mode demo: penahanan "mode kembali" dilewati. Flashcard tetap wajib dulu dan energi tetap berlaku; isi ulang energi dengan tombol di bawah.' : 'Aturan waktu belajar aktif seperti versi production.'}
+              {ENV.skipWait
+                ? `⏩ Mode demo: penahanan "mode kembali" dilewati. Flashcard tetap wajib dulu${ENERGY_ENABLED ? ' dan energi tetap berlaku; isi ulang energi dengan tombol di bawah' : ''}.`
+                : 'Aturan waktu belajar aktif seperti versi production.'}
             </Text>
             <Text variant="small" tone="muted">
               Update OTA diunduh otomatis saat aplikasi dibuka dan dipakai saat dibuka berikutnya. Tekan tombol di bawah untuk langsung
               memakai versi terbaru.
             </Text>
             <Button title="Cek update sekarang" kind="secondary" loading={checking} onPress={() => void checkUpdate()} />
-            <Button
-              title={`Isi ulang energi +2 (sekarang ${Number.isFinite(energy) ? energy : '∞'})`}
-              kind="secondary"
-              onPress={() => {
-                refillEnergy(2);
-                toast('Energi +2 untuk hari ini');
-              }}
-            />
+            {ENERGY_ENABLED ? (
+              <Button
+                title={`Isi ulang energi +2 (sekarang ${Number.isFinite(energy) ? energy : '∞'})`}
+                kind="secondary"
+                onPress={() => {
+                  refillEnergy(2);
+                  toast('Energi +2 untuk hari ini');
+                }}
+              />
+            ) : null}
             <Button
               title={profile.premium ? 'Matikan premium (mode uji)' : 'Aktifkan premium (mode uji)'}
               kind="secondary"
@@ -319,7 +312,6 @@ const styles = StyleSheet.create({
     color: colors.ink,
     backgroundColor: '#FFFFFF',
   },
-  inputErr: { borderColor: colors.danger },
   pic: { width: 56, height: 56 },
   demoBox: { backgroundColor: '#EEF2FF', borderColor: colors.blueSoft },
 });

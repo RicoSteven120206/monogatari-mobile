@@ -1,8 +1,28 @@
-import { startOfDay } from './date';
+// ATURAN FLASHCARD HARIAN (v7), dalam bentuk fungsi murni.
+//
+//  v7 — FLASHCARD MULAI HARI BERIKUTNYA:
+//    Kartu yang dibuat atau disentuh HARI INI (kartu baru dari pertemuan hari ini, atau soal yang
+//    salah di latihan hari ini) tidak masuk flashcard hari ini. Kartu itu baru muncul besok.
+//    → Hari pertama (belum punya kartu dari hari sebelumnya) tidak ada flashcard sama sekali.
+//
+//  Jatuh tempo  : kartu yang jadwalnya jatuh kapan pun HARI INI (sesi flashcard sekali sehari).
+//  Hari normal  : kartu jatuh tempo, minimal 15 kartu (ditambah "ulang lebih awal"),
+//                 maksimal 20 kartu per hari, sisanya dicicil besok.
+//  Mode kembali : ada kartu tertunda yang sudah lama tidak disentuh (tidak buka aplikasi / streak putus).
+//                 Tetap maksimal 20 kartu per hari.
+//  Materi baru  : saat mode kembali, materi ditahan sampai sisa tertunda <= 15.
+//  Prioritas    : Salah (Lupa) → Sulit → Bisa / belum dinilai → Mudah (paling belakang).
+//                 Dalam kelompok yang sama: peluang ingat paling kecil dulu, lalu jatuh tempo paling lama.
+//  Semua jenis kartu (huruf, kanji, kata) dihitung.
+
+import { addDays, startOfDay } from './date';
 import { ratingPriority, retrievability, State, type StoredCard } from './fsrs';
 
 export const FC_MIN = 15;
-export const FC_MAX_COMEBACK = 30;
+/** v7: batas kartu per hari (semua mode). */
+export const FC_MAX_DAILY = 20;
+/** Nama lama, dipakai teks layar. Sama dengan FC_MAX_DAILY. */
+export const FC_MAX_COMEBACK = FC_MAX_DAILY;
 export const MATERIAL_HOLD_LIMIT = 15;
 
 export type FlashMode = 'normal' | 'comeback';
@@ -11,7 +31,7 @@ export type FlashPlan = {
   mode: FlashMode;
   /** Semua kartu jatuh tempo saat ini, sudah urut prioritas. */
   dueIds: string[];
-  /** Kartu yang jatuh tempo sebelum hari ini (tertunda). */
+  /** Kartu tertunda (lama tidak disentuh). */
   overdueCount: number;
   /** Kartu untuk sesi hari ini, sudah urut prioritas. */
   sessionIds: string[];
@@ -32,10 +52,20 @@ export type PlanInput = {
 
 type Entry = { id: string; card: StoredCard; prio: number; r: number; due: number };
 
+/** Waktu kartu terakhir disentuh: tanggal dinilai, atau (kartu baru) tanggal dibuat. */
+function touchedAt(card: StoredCard): number {
+  return new Date(card.last_review ?? card.due).getTime();
+}
+
+/** v7: kartu yang dibuat / dinilai hari ini baru boleh muncul di flashcard besok. */
+export function touchedToday(card: StoredCard, now: Date = new Date()): boolean {
+  return touchedAt(card) >= startOfDay(now).getTime();
+}
+
 function entries(input: PlanInput, now: Date): Entry[] {
   const valid = input.isValid ?? (() => true);
   return Object.entries(input.cards)
-    .filter(([id]) => valid(id))
+    .filter(([id, card]) => valid(id) && !touchedToday(card, now))
     .map(([id, card]) => ({
       id,
       card,
@@ -57,20 +87,24 @@ function compareEarly(a: Entry, b: Entry): number {
 
 export function planFlashcards(input: PlanInput): FlashPlan {
   const now = input.now ?? new Date();
-  const nowMs = now.getTime();
   const todayStart = startOfDay(now).getTime();
+  const yesterdayStart = startOfDay(addDays(now, -1)).getTime();
+  const tomorrowStart = startOfDay(addDays(now, 1)).getTime();
   const all = entries(input, now);
 
-  const due = all.filter((e) => e.due <= nowMs).sort(comparePriority);
-  // Kartu baru (belum pernah dinilai) tidak dihitung tertunda: kartu dari materi hari ini
-  // langsung jatuh tempo, tapi tidak boleh memicu mode kembali besok.
-  const overdueCount = due.filter((e) => e.due < todayStart && e.card.state !== State.New).length;
+  // v7: flashcard dikerjakan sekali sehari → kartu yang jatuh tempo kapan pun HARI INI ikut sesi pagi ini.
+  const due = all.filter((e) => e.due < tomorrowStart).sort(comparePriority);
+  // Tertunda = jatuh tempo sebelum hari ini DAN sudah tidak disentuh sejak sebelum kemarin.
+  // Kartu baru (belum pernah dinilai) dan kartu yang dinilai kemarin tidak memicu mode kembali.
+  const overdueCount = due.filter(
+    (e) => e.due < todayStart && e.card.state !== State.New && touchedAt(e.card) < yesterdayStart,
+  ).length;
   const mode: FlashMode = overdueCount > 0 || input.comebackStartedToday ? 'comeback' : 'normal';
 
-  const takeDue = mode === 'comeback' ? due.slice(0, FC_MAX_COMEBACK) : due;
+  const takeDue = due.slice(0, FC_MAX_DAILY);
   const target = Math.min(all.length, Math.max(FC_MIN, takeDue.length));
   const early = all
-    .filter((e) => e.due > nowMs)
+    .filter((e) => e.due >= tomorrowStart)
     .sort(compareEarly)
     .slice(0, Math.max(0, target - takeDue.length));
 
@@ -92,10 +126,10 @@ export function shouldHoldMaterial(mode: FlashMode, remainingDue: number): boole
 /** Perkiraan hari cicilan sampai materi baru terbuka lagi. */
 export function daysUntilMaterial(remainingDue: number): number {
   if (remainingDue <= MATERIAL_HOLD_LIMIT) return 0;
-  return Math.ceil((remainingDue - MATERIAL_HOLD_LIMIT) / FC_MAX_COMEBACK);
+  return Math.ceil((remainingDue - MATERIAL_HOLD_LIMIT) / FC_MAX_DAILY);
 }
 
-/** Perkiraan menit sesi (sama dengan APK: 8 detik per kartu). */
+/** Perkiraan menit sesi (soal interaktif ± 12 detik per kartu). */
 export function estimateMinutes(cardCount: number): number {
-  return Math.max(1, Math.round((cardCount * 8) / 60));
+  return Math.max(1, Math.round((cardCount * 12) / 60));
 }

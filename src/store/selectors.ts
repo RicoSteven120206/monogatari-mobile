@@ -9,7 +9,7 @@
 //   flashcard (kartu dari pertemuan itu) diselesaikan dulu.
 // - ENERGI: membuka 1 pertemuan baru = 1 energi. Gratis 2 energi/hari (isi ulang tiap hari),
 //   Premium (langganan / trial) tanpa batas. Mini tes tidak memakai energi.
-// - flashcard: minimal 15 kartu; mode kembali maksimal 30 kartu/hari (lihat flashQueue.ts)
+// - flashcard: minimal 15 kartu, maksimal 20 kartu/hari (v7, lihat flashQueue.ts)
 // - mode kembali: materi baru ditahan sampai sisa kartu tertunda <= 15
 // - tahap bantuan: < 28 hari = 1, < 90 hari = 2, selebihnya = 3
 // - simulasi lengkap gratis 1 kali, lalu 1 tiket = 1 kali simulasi; premium tanpa batas (v6.1)
@@ -18,6 +18,13 @@
 // - VERSI DEMO (ENV.skipWait): hanya penahanan "mode kembali" yang dilewati supaya bisa dicoba tanpa
 //   menunggu besok. Flashcard wajib dulu, aturan hari pertama, dan energi TETAP berlaku;
 //   energi bisa diisi ulang lewat Pengaturan → Alat demo atau tombol di layar energi.
+//
+// v7 (revisi materi):
+// - FLASHCARD MULAI HARI BERIKUTNYA: kartu yang dibuat / dinilai hari ini baru muncul besok
+//   (lihat touchedToday di flashQueue.ts). Hari pertama = tanpa flashcard, tanpa tutorial.
+// - Mulai hari kedua: flashcard interaktif hari ini wajib selesai dulu (SATU KALI di awal hari),
+//   tidak lagi diulang setelah setiap pertemuan.
+// - TARGET & BATAS 3 PERTEMUAN PER HARI (MEETINGS_PER_DAY). Mini tes dihitung 1 pertemuan.
 
 import { ENV } from '@/config/env';
 import { ENERGY_ENABLED, FREE_ENERGY_PER_DAY, FREE_SIMULATIONS } from '@/config/pricing';
@@ -38,6 +45,9 @@ import type { AppContent, ExamType, Meeting, QuestionSet, Story } from '@/types/
 import type { AppState, HelpLevel } from './types';
 
 export { FREE_SIMULATIONS };
+
+/** v7: target sekaligus batas pertemuan per hari (mini tes dihitung 1 pertemuan). */
+export const MEETINGS_PER_DAY = 3;
 export const ACTIVE_MIN_SECONDS = 60; // dihitung "aktif" jika belajar >= 1 menit atau menilai kartu
 
 // ---------- premium (v6) ----------
@@ -132,9 +142,9 @@ export function flashStatus(s: AppState, content: AppContent, now: Date = new Da
 
 /**
  * Antrean sesi flashcard saat layar dibuka.
- * - belum selesai hari ini: rencana lengkap (min. 15, mode kembali maks. 30)
+ * - belum selesai hari ini: rencana lengkap (min. 15, maks. 20)
  * - sudah selesai, hari normal: hanya kartu yang jatuh tempo lagi (tanpa tambahan)
- * - sudah selesai, mode kembali: kosong (batas 30 kartu per hari)
+ * - sudah selesai, mode kembali: kosong (batas 20 kartu per hari)
  */
 export function sessionQueue(s: AppState, content: AppContent, now: Date = new Date()): { plan: FlashPlan; ids: string[] } {
   const plan = flashPlan(s, content, now);
@@ -142,29 +152,26 @@ export function sessionQueue(s: AppState, content: AppContent, now: Date = new D
   return { plan, ids: plan.mode === 'comeback' ? [] : plan.dueIds };
 }
 
-/** Hari pertama: tutorial flashcard belum dilihat → flashcard datang SETELAH materi, latihan, dan cerita. */
-export function isFirstDayFlow(s: AppState): boolean {
-  return !s.tutorialDone;
+/**
+ * v7 — hari pertama belajar: belum ada pertemuan yang selesai SEBELUM hari ini.
+ * Di hari pertama tidak ada flashcard; kartu dari latihan hari ini baru muncul besok.
+ */
+export function isFirstDayFlow(s: AppState, now: Date = new Date()): boolean {
+  const today = dayKey(now);
+  return !Object.values(s.meetingsDone).some((d) => d < today);
 }
 
 /**
- * Ada pertemuan yang selesai setelah sesi flashcard terakhir, dan masih ada kartu di antrean
- * → flashcard diselesaikan dulu sebelum pertemuan baru.
+ * v7: tidak dipakai lagi — flashcard cukup SATU KALI di awal hari, tidak diulang setelah setiap pertemuan.
+ * Tetap diekspor (selalu false) supaya layar lama tidak rusak.
  */
-export function flashcardOwed(s: AppState, content: AppContent, now: Date = new Date()): boolean {
-  if (isFirstDayFlow(s) || !s.lastMeetingAt) return false;
-  if (s.lastFlashcardAt && s.lastFlashcardAt >= s.lastMeetingAt) return false;
-  return sessionQueue(s, content, now).ids.length > 0;
+export function flashcardOwed(_s: AppState, _content: AppContent, _now: Date = new Date()): boolean {
+  return false;
 }
 
-/** Hari pertama: tombol "Kenalan dengan flashcard" boleh tampil (materi & cerita pertama sudah selesai). */
-export function firstFlashcardReady(s: AppState, content: AppContent): boolean {
-  if (!isFirstDayFlow(s) || Object.keys(s.cards).length === 0) return false;
-  const doneMeetings = content.meetings.filter((m) => !!s.meetingsDone[m.id]);
-  return doneMeetings.every((m) => {
-    const st = content.stories.find((x) => x.unlockAfterMeetingId === m.id);
-    return !st || !!s.storiesDone[st.id];
-  });
+/** v7: tidak ada lagi "Kenalan dengan flashcard" di hari pertama. Selalu false. */
+export function firstFlashcardReady(_s: AppState, _content: AppContent): boolean {
+  return false;
 }
 
 export function masteredCount(s: AppState): number {
@@ -185,27 +192,41 @@ export function nextMeeting(s: AppState, content: AppContent): Meeting | undefin
 
 export type Lock = { locked: false } | { locked: true; reason: string };
 
+/** Sisa pertemuan yang masih boleh diselesaikan hari ini (0..3). */
+export function meetingsLeftToday(s: AppState, now: Date = new Date()): number {
+  return Math.max(0, MEETINGS_PER_DAY - meetingsDoneToday(s, now));
+}
+
 /**
- * Aturan buka pertemuan (v6), berurutan:
- *  1. sudah selesai / sudah pernah dibuka → terbuka
+ * v7 — daftar pertemuan "hari ini": yang sudah selesai hari ini + pertemuan berikutnya,
+ * sampai 3 pertemuan (atau lebih jika sudah lebih dari 3 selesai hari ini, mis. data lama).
+ */
+export function todayMeetings(s: AppState, content: AppContent, now: Date = new Date()): Meeting[] {
+  const today = dayKey(now);
+  const doneToday = content.meetings.filter((m) => s.meetingsDone[m.id] === today);
+  const upcoming = content.meetings.filter((m) => !s.meetingsDone[m.id]);
+  const room = Math.max(0, MEETINGS_PER_DAY - doneToday.length);
+  return [...doneToday, ...upcoming.slice(0, room)];
+}
+
+/**
+ * Aturan buka pertemuan (v7), berurutan:
+ *  1. sudah selesai / sudah pernah dibuka / sudah dimulai (materi dasar dibaca) → terbuka
  *  2. pertemuan sebelumnya harus selesai
- *  3. hari pertama: selesaikan cerita & kenalan dengan flashcard dulu
- *  4. flashcard hari ini wajib selesai dulu; (bukan demo) mode kembali bisa menahan materi
- *  5. flashcard dari pertemuan terakhir diselesaikan dulu
- *  6. energi: gratis 2/hari, premium tanpa batas (mini tes tidak memakai energi)
+ *  3. batas 3 pertemuan per hari
+ *  4. mulai hari kedua: flashcard hari ini wajib selesai dulu; (bukan demo) mode kembali bisa menahan materi
+ *  5. energi (jika aktif): gratis 2/hari, premium tanpa batas (mini tes tidak memakai energi)
  */
 export function meetingLock(s: AppState, content: AppContent, m: Meeting, now: Date = new Date()): Lock {
-  if (s.meetingsDone[m.id] || s.unlocked[m.id]) return { locked: false };
+  if (s.meetingsDone[m.id] || s.unlocked[m.id] || s.basicsDone[m.id]) return { locked: false };
   const idx = content.meetings.findIndex((x) => x.id === m.id);
   const prev = idx > 0 ? content.meetings[idx - 1] : undefined;
   if (prev && !s.meetingsDone[prev.id]) return { locked: true, reason: 'Selesaikan pertemuan sebelumnya' };
 
-  if (isFirstDayFlow(s) && Object.keys(s.cards).length > 0) {
+  if (meetingsDoneToday(s, now) >= MEETINGS_PER_DAY) {
     return {
       locked: true,
-      reason: firstFlashcardReady(s, content)
-        ? 'Kenalan dengan flashcard dulu, lalu pertemuan berikutnya terbuka'
-        : 'Hari pertama: selesaikan cerita & latihannya, lalu kenalan dengan flashcard',
+      reason: `Target hari ini sudah tercapai: ${MEETINGS_PER_DAY} pertemuan. Pertemuan berikutnya terbuka besok, setelah flashcard`,
     };
   }
 
@@ -218,10 +239,6 @@ export function meetingLock(s: AppState, content: AppContent, m: Meeting, now: D
         reason: `Mode kembali pelan-pelan: materi baru dibuka lagi setelah kartu tertunda tinggal ${MATERIAL_HOLD_LIMIT} atau kurang. Sisa ${fc.remaining} kartu dicicil besok`,
       };
     }
-  }
-
-  if (flashcardOwed(s, content, now)) {
-    return { locked: true, reason: 'Selesaikan flashcard dulu: kartu dari pertemuan sebelumnya menunggu diulang' };
   }
 
   if (ENERGY_ENABLED && m.kind === 'materi' && energyLeft(s, now) <= 0) {
@@ -360,15 +377,13 @@ export function nextStep(s: AppState, content: AppContent, now: Date = new Date(
 
 // ---------- tampilan APK (Beranda, Progres) ----------
 
-/**
- * Cincin target harian di kartu navy (APK: 0/2).
- * 1 = flashcard hari ini selesai (atau belum ada kartu sama sekali tidak dihitung),
- * 1 = minimal satu pertemuan baru selesai hari ini.
- */
-export function dailyRing(s: AppState, content: AppContent, now: Date = new Date()): { done: number; max: 2 } {
-  const hasCards = Object.keys(s.cards).length > 0;
-  const fc = hasCards && flashStatus(s, content, now).kind !== 'todo' ? 1 : 0;
-  return { done: fc + (meetingsDoneToday(s, now) > 0 ? 1 : 0), max: 2 };
+/** v7: cincin target harian = flashcard (jika ada hari ini) + 3 pertemuan. */
+export function dailyRing(s: AppState, content: AppContent, now: Date = new Date()): { done: number; max: number } {
+  const fc = flashStatus(s, content, now);
+  const fcCounts = fc.kind !== 'none' || flashcardDoneToday(s, now);
+  const fcDone = fcCounts && fc.kind !== 'todo' ? 1 : 0;
+  const meetings = Math.min(MEETINGS_PER_DAY, meetingsDoneToday(s, now));
+  return { done: fcDone + meetings, max: MEETINGS_PER_DAY + (fcCounts ? 1 : 0) };
 }
 
 /** Cerita yang terbuka setelah pertemuan ini (judul "Cerita: …" di Peta belajar). */
