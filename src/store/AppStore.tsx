@@ -13,7 +13,7 @@ import { cardIdsForMeeting, missingCardIds } from '@/lib/cards';
 import { dayKey } from '@/lib/date';
 import type { AttemptResult } from '@/lib/exam';
 import type { FlashMode } from '@/lib/flashQueue';
-import { newStoredCard, reviewStoredCard, type Grade } from '@/lib/fsrs';
+import { newStoredCard, reviewStoredCard, withHistory, type CardHistoryEntry, type Grade } from '@/lib/fsrs';
 import { uuid } from '@/lib/id';
 import type { MeResponse, ProfileDto } from '@/services/api/types';
 import { onSessionExpired, restoreSession } from '@/services/auth/authService';
@@ -82,10 +82,14 @@ const withEvent = (s: AppState, type: OutboxEventType, payload: Record<string, u
 ];
 
 // ---------- tipe context ----------
+/** v8: cara menjawab yang disimpan ke riwayat indikator kartu. */
+export type ReviewMeta = { ms: number; hints: number; from: CardHistoryEntry['from'] };
+
 type Actions = {
   updateProfile: (p: Partial<Profile>) => void;
   completeMeeting: (meetingId: string) => void;
-  reviewCard: (cardId: string, grade: Grade) => void;
+  /** Nilai kartu (FSRS). v8: meta = cara menjawab → disimpan di riwayat indikator kartu. */
+  reviewCard: (cardId: string, grade: Grade, meta?: ReviewMeta) => void;
   startFlashcard: (mode: FlashMode) => void;
   finishFlashcard: () => void;
   addStudyTime: (seconds: number) => void;
@@ -189,11 +193,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const reviewCard = useCallback((cardId: string, grade: Grade) => {
+  const reviewCard = useCallback((cardId: string, grade: Grade, meta?: ReviewMeta) => {
     setState((s) => {
       const card = s.cards[cardId];
       if (!card) return s;
-      const next = reviewStoredCard(card, grade, { premium: isPremium(s), examDate: s.profile.examDate });
+      const scheduled = reviewStoredCard(card, grade, { premium: isPremium(s), examDate: s.profile.examDate });
+      // v8: riwayat indikator ikut dibawa (toStored tidak menyalinnya)
+      const next = meta
+        ? withHistory(scheduled, { at: new Date().toISOString(), rating: grade, ms: Math.round(meta.ms), hints: meta.hints, from: meta.from }, card.history)
+        : { ...scheduled, ...(card.history ? { history: card.history } : {}) };
       const k = dayKey();
       const day = s.activity[k] ?? { seconds: 0, reviews: 0 };
       return {
@@ -201,7 +209,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         cards: { ...s.cards, [cardId]: next },
         activity: { ...s.activity, [k]: { ...day, reviews: day.reviews + 1 } },
         // next.last_rating = grade → dipakai urutan prioritas (Lupa → Sulit → Bisa → Mudah)
-        outbox: withEvent(s, 'review', { card_id: cardId, grade, card: next }),
+        // riwayat indikator hanya disimpan di perangkat; server menerima kartu FSRS saja
+        outbox: withEvent(s, 'review', { card_id: cardId, grade, card: scheduled }),
       };
     });
   }, []);

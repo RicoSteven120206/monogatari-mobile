@@ -8,14 +8,16 @@
 // Aturan: selectors.ts (simulationAccess), lib/simRules.ts (kuota), services/simSession.ts (sesi aktif).
 
 import { Icon, Text } from '@/components/atoms';
-import { ScreenTemplate } from '@/components/templates';
+import { Column, Columns, ScreenTemplate } from '@/components/templates';
 import { rupiah, SIM_DAILY_LIMIT_PREMIUM, TICKET_PRICE } from '@/config/pricing';
+import { USER_TEST } from '@/config/userTest';
 import { PHASE_TITLE } from '@/data/content';
 import { useContent } from '@/hooks/useContent';
 import { useToast } from '@/hooks/useToast';
 import { formatDate, formatTanggal } from '@/lib/date';
 import { JFT } from '@/lib/exam';
 import { resetIn, secondsLeft, simDailyLimit, simsLeftToday, simsUsedToday } from '@/lib/simRules';
+import { UjiTes } from '@/screens/uji/UjiTabs';
 import { useSimSession } from '@/services/simSession';
 import { useApp } from '@/store/AppStore';
 import { daysToExam, fullAttempts, isPremium, questionSetsFor, simulationAccess } from '@/store/selectors';
@@ -43,7 +45,13 @@ function phaseChar(content: AppContent, phase: number): string {
   return k?.char ?? '試';
 }
 
-export default function TesScreen() {
+// v8 · Paket C: mode uji coba → tampilan data contoh (lihat src/screens/uji/UjiTabs.tsx).
+// Dibungkus di komponen terpisah supaya urutan hook layar asli tidak berubah.
+export default function TesScreenRoute() {
+  return USER_TEST ? <UjiTes /> : <TesScreen />;
+}
+
+function TesScreen() {
   const { state } = useApp();
   const { content } = useContent();
   const toast = useToast();
@@ -84,10 +92,12 @@ export default function TesScreen() {
   const scorePct = last ? Math.max(0, Math.min(100, ((last.score - JFT.min) / (JFT.max - JFT.min)) * 100)) : 0;
 
   return (
-    <ScreenTemplate edges={['top']} gap={space.md}>
+    <ScreenTemplate edges={['top']} gap={space.md} wide>
       {/* ----- judul + pil tiket ----- */}
       <View style={styles.top}>
-        <Text variant="h1" accessibilityRole="header" style={{ flex: 1 }}>Simulasi Tes</Text>
+        <Text variant="h1" accessibilityRole="header" style={{ flex: 1 }}>
+          Simulasi Tes
+        </Text>
         <Pressable
           onPress={() => router.push(premium ? '/premium' : '/tiket')}
           style={({ pressed }) => [styles.pill, pressed && { transform: [{ scale: 0.96 }] }]}
@@ -112,209 +122,245 @@ export default function TesScreen() {
         </Pressable>
       </View>
 
-      {/* ----- kartu navy: ujian + skor terakhir ----- */}
-      <View style={styles.navy}>
-        <View style={{ flexDirection: 'row' }}>
-          <Pressable style={styles.navyCol} onPress={examDays === null ? () => router.push('/pengaturan') : undefined} accessibilityRole={examDays === null ? 'button' : undefined}>
-            <RNText style={styles.navyLabel}>UJIAN JFT-BASIC</RNText>
-            {examDays !== null && examDays >= 0 ? (
-              <>
-                <RNText style={styles.navyBig}>{examDays}</RNText>
-                <RNText style={styles.navySub}>hari lagi · {state.profile.examDate ? formatTanggal(state.profile.examDate) : ''}</RNText>
-              </>
-            ) : (
-              <>
-                <RNText style={[styles.navyBig, { fontSize: 20, marginTop: 8 }]}>Atur tanggal</RNText>
-                <RNText style={styles.navySub}>ketuk untuk memilih di kalender</RNText>
-              </>
-            )}
-          </Pressable>
-          <View style={[styles.navyCol, styles.navyColRight]}>
-            <RNText style={styles.navyLabel}>SIMULASI TERAKHIR</RNText>
-            {last ? (
-              <>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <RNText style={styles.navyBig}>{last.score}</RNText>
-                  <View style={styles.estTag}>
-                    <RNText style={styles.estTagText}>perkiraan</RNText>
-                  </View>
-                </View>
-                <RNText style={styles.navySub}>
-                  {last.passed ? 'sudah di atas garis lulus ✓' : `${JFT.pass - last.score} poin lagi ke garis lulus`}
-                </RNText>
-              </>
-            ) : (
-              <>
-                <RNText style={[styles.navyBig, { fontSize: 20, marginTop: 8 }]}>Belum ada</RNText>
-                <RNText style={styles.navySub}>kerjakan paket pertama</RNText>
-              </>
-            )}
-          </View>
-        </View>
-        <View style={styles.bar}>
-          <View style={[styles.passTick, { left: `${passPct}%` }]} />
-          {last ? <View style={[styles.marker, { left: `${scorePct}%` }]} /> : null}
-        </View>
-        <View style={styles.scale}>
-          <RNText style={styles.scaleText}>{JFT.min}</RNText>
-          <RNText style={[styles.scaleText, styles.scalePass, { left: `${passPct}%` }]}>{JFT.pass} lulus</RNText>
-          <RNText style={styles.scaleText}>{JFT.max}</RNText>
-        </View>
-      </View>
-
-      {/* ----- kuota hari ini ----- */}
-      <View style={styles.quota}>
-        <Text variant="small" style={{ flex: 1, color: colors.ink }}>
-          <Text variant="small" style={{ fontFamily: fonts.extrabold }}>Sisa hari ini:</Text> {left} dari {limit} simulasi
-          <Text variant="small" tone="faint"> · reset 00.00</Text>
-        </Text>
-        <View style={styles.dots}>
-          {Array.from({ length: limit }, (_, i) => (
-            <View key={i} style={[styles.dot, i < used && styles.dotUsed]} />
-          ))}
-        </View>
-      </View>
-
-      {/* ----- sesi yang sedang berjalan ----- */}
-      {session && activeSet ? (
-        <Pressable
-          onPress={() => router.push({ pathname: '/simulasi', params: { set: activeSet.id } })}
-          style={styles.running}
-          accessibilityRole="button">
-          <Icon name="play-circle" size={26} color={colors.gold} />
-          <View style={{ flex: 1 }}>
-            <RNText style={styles.runningTitle}>Simulasi sedang berjalan</RNText>
-            <RNText style={styles.runningSub}>
-              {activeSet.title} · Bagian {session.section + 1} · sisa {Math.floor(secondsLeft(session) / 60)} menit
-            </RNText>
-          </View>
-          <RNText style={styles.runningGo}>Lanjutkan</RNText>
-        </Pressable>
-      ) : null}
-
-      {/* ----- paket simulasi ----- */}
-      <View style={styles.pkgHead}>
-        <Text variant="h2" style={{ flex: 1 }}>Paket simulasi</Text>
-        <Text variant="small" tone="muted">{sets[0] ? `${sets[0].sections.length} bagian · ${sets[0].questions.length} soal · ${sets[0].minutes} menit` : ''}</Text>
-      </View>
-      <View style={styles.filters}>
-        {(
-          [
-            ['semua', 'Semua'],
-            ['belum', 'Belum dikerjakan'],
-            ['selesai', 'Selesai'],
-          ] as [Filter, string][]
-        ).map(([k, label]) => (
-          <Pressable
-            key={k}
-            onPress={() => setFilter(k)}
-            style={[styles.filter, filter === k && styles.filterOn]}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: filter === k }}>
-            <Text variant="small" style={[styles.filterText, filter === k && { color: '#FFFFFF' }]}>{label}</Text>
-          </Pressable>
-        ))}
-      </View>
-
-      {shown.length === 0 ? (
-        <Text variant="small" tone="muted" align="center">
-          {filter === 'selesai' ? 'Belum ada paket yang selesai.' : 'Semua paket sudah dikerjakan. Paket baru segera hadir.'}
-        </Text>
-      ) : null}
-
-      {shown.map(({ set, no }) => {
-        const attempt = attemptOf(set);
-        const running = session?.setId === set.id;
-        const isNew = !attempt && no === sets.length;
-        const weak = attempt ? [...attempt.perSection].filter((x) => x.total > 0).sort((a, b) => a.correct / a.total - b.correct / b.total)[0] : undefined;
-        const badgeBg = attempt ? colors.greenSoft : colors.redSoft;
-        const badgeFg = attempt ? colors.green : colors.red;
-        return (
-          <View key={set.id} style={styles.pkg}>
-            <View style={[styles.pkgNo, { backgroundColor: badgeBg }]}>
-              <RNText style={[styles.pkgNoText, { color: badgeFg }]}>{String(no).padStart(2, '0')}</RNText>
+      {/* v8 · Paket B: desktop = kiri (ujian, kuota, sesi berjalan) · kanan (paket & mini tes) */}
+      <Columns>
+        <Column>
+          {/* ----- kartu navy: ujian + skor terakhir ----- */}
+          <View style={styles.navy}>
+            <View style={{ flexDirection: 'row' }}>
+              <Pressable
+                style={styles.navyCol}
+                onPress={examDays === null ? () => router.push('/pengaturan') : undefined}
+                accessibilityRole={examDays === null ? 'button' : undefined}>
+                <RNText style={styles.navyLabel}>UJIAN JFT-BASIC</RNText>
+                {examDays !== null && examDays >= 0 ? (
+                  <>
+                    <RNText style={styles.navyBig}>{examDays}</RNText>
+                    <RNText style={styles.navySub}>
+                      hari lagi · {state.profile.examDate ? formatTanggal(state.profile.examDate) : ''}
+                    </RNText>
+                  </>
+                ) : (
+                  <>
+                    <RNText style={[styles.navyBig, { fontSize: 20, marginTop: 8 }]}>Atur tanggal</RNText>
+                    <RNText style={styles.navySub}>ketuk untuk memilih di kalender</RNText>
+                  </>
+                )}
+              </Pressable>
+              <View style={[styles.navyCol, styles.navyColRight]}>
+                <RNText style={styles.navyLabel}>SIMULASI TERAKHIR</RNText>
+                {last ? (
+                  <>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <RNText style={styles.navyBig}>{last.score}</RNText>
+                      <View style={styles.estTag}>
+                        <RNText style={styles.estTagText}>perkiraan</RNText>
+                      </View>
+                    </View>
+                    <RNText style={styles.navySub}>
+                      {last.passed ? 'sudah di atas garis lulus ✓' : `${JFT.pass - last.score} poin lagi ke garis lulus`}
+                    </RNText>
+                  </>
+                ) : (
+                  <>
+                    <RNText style={[styles.navyBig, { fontSize: 20, marginTop: 8 }]}>Belum ada</RNText>
+                    <RNText style={styles.navySub}>kerjakan paket pertama</RNText>
+                  </>
+                )}
+              </View>
             </View>
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text variant="bodyBold">{set.title}</Text>
-              <Text variant="small" tone="muted">
-                {attempt
-                  ? `Dikerjakan ${formatDate(new Date(attempt.at))}${weak ? ` · terlemah: ${weak.name}` : ''}`
-                  : `${set.questions.length} soal · ${set.minutes} menit`}
+            <View style={styles.bar}>
+              <View style={[styles.passTick, { left: `${passPct}%` }]} />
+              {last ? <View style={[styles.marker, { left: `${scorePct}%` }]} /> : null}
+            </View>
+            <View style={styles.scale}>
+              <RNText style={styles.scaleText}>{JFT.min}</RNText>
+              <RNText style={[styles.scaleText, styles.scalePass, { left: `${passPct}%` }]}>{JFT.pass} lulus</RNText>
+              <RNText style={styles.scaleText}>{JFT.max}</RNText>
+            </View>
+          </View>
+
+          {/* ----- kuota hari ini ----- */}
+          <View style={styles.quota}>
+            <Text variant="small" style={{ flex: 1, color: colors.ink }}>
+              <Text variant="small" style={{ fontFamily: fonts.extrabold }}>
+                Sisa hari ini:
+              </Text>{' '}
+              {left} dari {limit} simulasi
+              <Text variant="small" tone="faint">
+                {' '}
+                · reset 00.00
               </Text>
-              {running ? (
-                <View style={[styles.tag, { backgroundColor: colors.blueSoft }]}>
-                  <RNText style={[styles.tagText, { color: colors.blue }]}>Sedang berjalan</RNText>
-                </View>
-              ) : attempt ? (
-                <View style={[styles.tag, { backgroundColor: colors.greenSoft }]}>
-                  <RNText style={[styles.tagText, { color: colors.green }]}>Selesai · skor {attempt.score}</RNText>
-                </View>
-              ) : isNew ? (
-                <View style={[styles.tag, { backgroundColor: colors.kotobaSoft }]}>
-                  <RNText style={[styles.tagText, { color: colors.kotobaText }]}>Baru</RNText>
-                </View>
-              ) : null}
+            </Text>
+            <View style={styles.dots}>
+              {Array.from({ length: limit }, (_, i) => (
+                <View key={i} style={[styles.dot, i < used && styles.dotUsed]} />
+              ))}
             </View>
-            {running ? (
-              <Pressable onPress={() => open(set)} style={[styles.btn, styles.btnPrimary]} accessibilityRole="button">
-                <RNText style={styles.btnPrimaryText}>Lanjut</RNText>
-              </Pressable>
-            ) : attempt ? (
-              <View style={{ gap: 6 }}>
-                <Pressable
-                  onPress={() => router.push({ pathname: '/simulasi', params: { set: set.id, hasil: '1' } })}
-                  style={[styles.btn, styles.btnGhost]}
-                  accessibilityRole="button">
-                  <RNText style={styles.btnGhostText}>Hasil</RNText>
-                </Pressable>
-                <Pressable onPress={() => open(set)} accessibilityRole="button" style={{ alignSelf: 'center' }}>
-                  <Text variant="small" tone="blue" style={{ fontFamily: fonts.bold }}>Ulangi</Text>
-                </Pressable>
-              </View>
-            ) : (
-              <Pressable onPress={() => open(set)} style={[styles.btn, styles.btnPrimary]} accessibilityRole="button">
-                <RNText style={styles.btnPrimaryText}>Mulai</RNText>
-              </Pressable>
-            )}
           </View>
-        );
-      })}
 
-      {!premium ? (
-        <Text variant="small" tone="faint" align="center">
-          {access === 'free'
-            ? 'Simulasi pertama gratis. '
-            : `1 tiket = 1 simulasi penuh (mulai ${rupiah(TICKET_PRICE)}). `}
-          Premium: {SIM_DAILY_LIMIT_PREMIUM} simulasi/hari tanpa tiket + pembahasan.
-        </Text>
-      ) : null}
-
-      {/* ----- mini tes ----- */}
-      <Text variant="label" style={styles.ch}>MINI TES PER FASE</Text>
-      <View style={styles.grid}>
-        {tests.map((t) => {
-          const idx = content.meetings.findIndex((m) => m.id === t.id);
-          const prev = idx > 0 ? content.meetings[idx - 1] : undefined;
-          const done = !!state.meetingsDone[t.id];
-          const isOpen = done || !prev || !!state.meetingsDone[prev.id];
-          return (
+          {/* ----- sesi yang sedang berjalan ----- */}
+          {session && activeSet ? (
             <Pressable
-              key={t.id}
-              onPress={isOpen ? () => router.push(`/materi/${t.id}`) : () => toast(`Terbuka setelah ${prev?.title ?? 'pertemuan sebelumnya'} selesai.`)}
-              style={({ pressed }) => [styles.mini, isOpen && !done && styles.miniOpen, !isOpen && { opacity: 0.6 }, pressed && { transform: [{ scale: 0.98 }] }]}
-              accessibilityRole="button"
-              accessibilityLabel={`Mini tes fase ${t.phase}, ${done ? 'selesai' : isOpen ? 'siap dikerjakan' : 'terkunci'}`}>
-              <View style={[styles.miniIc, isOpen ? styles.miniIcOn : null]}>
-                <RNText style={[styles.miniIcText, isOpen && { color: '#FFFFFF' }]}>{phaseChar(content, t.phase)}</RNText>
+              onPress={() => router.push({ pathname: '/simulasi', params: { set: activeSet.id } })}
+              style={styles.running}
+              accessibilityRole="button">
+              <Icon name="play-circle" size={26} color={colors.gold} />
+              <View style={{ flex: 1 }}>
+                <RNText style={styles.runningTitle}>Simulasi sedang berjalan</RNText>
+                <RNText style={styles.runningSub}>
+                  {activeSet.title} · Bagian {session.section + 1} · sisa {Math.floor(secondsLeft(session) / 60)} menit
+                </RNText>
               </View>
-              <RNText style={styles.miniTitle}>{PHASE_TITLE[t.phase] ?? `Fase ${t.phase}`}</RNText>
-              <RNText style={styles.miniSub}>
-                {miniTestCount(content, t)} soal · {done ? 'selesai ✓' : isOpen ? 'siap dikerjakan' : 'terkunci'}
-              </RNText>
+              <RNText style={styles.runningGo}>Lanjutkan</RNText>
             </Pressable>
-          );
-        })}
-      </View>
+          ) : null}
+        </Column>
+        <Column flex={1.1}>
+          {/* ----- paket simulasi ----- */}
+          <View style={styles.pkgHead}>
+            <Text variant="h2" style={{ flex: 1 }}>
+              Paket simulasi
+            </Text>
+            <Text variant="small" tone="muted">
+              {sets[0] ? `${sets[0].sections.length} bagian · ${sets[0].questions.length} soal · ${sets[0].minutes} menit` : ''}
+            </Text>
+          </View>
+          <View style={styles.filters}>
+            {(
+              [
+                ['semua', 'Semua'],
+                ['belum', 'Belum dikerjakan'],
+                ['selesai', 'Selesai'],
+              ] as [Filter, string][]
+            ).map(([k, label]) => (
+              <Pressable
+                key={k}
+                onPress={() => setFilter(k)}
+                style={[styles.filter, filter === k && styles.filterOn]}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: filter === k }}>
+                <Text variant="small" style={[styles.filterText, filter === k && { color: '#FFFFFF' }]}>
+                  {label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+
+          {shown.length === 0 ? (
+            <Text variant="small" tone="muted" align="center">
+              {filter === 'selesai' ? 'Belum ada paket yang selesai.' : 'Semua paket sudah dikerjakan. Paket baru segera hadir.'}
+            </Text>
+          ) : null}
+
+          {shown.map(({ set, no }) => {
+            const attempt = attemptOf(set);
+            const running = session?.setId === set.id;
+            const isNew = !attempt && no === sets.length;
+            const weak = attempt
+              ? [...attempt.perSection].filter((x) => x.total > 0).sort((a, b) => a.correct / a.total - b.correct / b.total)[0]
+              : undefined;
+            const badgeBg = attempt ? colors.greenSoft : colors.redSoft;
+            const badgeFg = attempt ? colors.green : colors.red;
+            return (
+              <View key={set.id} style={styles.pkg}>
+                <View style={[styles.pkgNo, { backgroundColor: badgeBg }]}>
+                  <RNText style={[styles.pkgNoText, { color: badgeFg }]}>{String(no).padStart(2, '0')}</RNText>
+                </View>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text variant="bodyBold">{set.title}</Text>
+                  <Text variant="small" tone="muted">
+                    {attempt
+                      ? `Dikerjakan ${formatDate(new Date(attempt.at))}${weak ? ` · terlemah: ${weak.name}` : ''}`
+                      : `${set.questions.length} soal · ${set.minutes} menit`}
+                  </Text>
+                  {running ? (
+                    <View style={[styles.tag, { backgroundColor: colors.blueSoft }]}>
+                      <RNText style={[styles.tagText, { color: colors.blue }]}>Sedang berjalan</RNText>
+                    </View>
+                  ) : attempt ? (
+                    <View style={[styles.tag, { backgroundColor: colors.greenSoft }]}>
+                      <RNText style={[styles.tagText, { color: colors.green }]}>Selesai · skor {attempt.score}</RNText>
+                    </View>
+                  ) : isNew ? (
+                    <View style={[styles.tag, { backgroundColor: colors.kotobaSoft }]}>
+                      <RNText style={[styles.tagText, { color: colors.kotobaText }]}>Baru</RNText>
+                    </View>
+                  ) : null}
+                </View>
+                {running ? (
+                  <Pressable onPress={() => open(set)} style={[styles.btn, styles.btnPrimary]} accessibilityRole="button">
+                    <RNText style={styles.btnPrimaryText}>Lanjut</RNText>
+                  </Pressable>
+                ) : attempt ? (
+                  <View style={{ gap: 6 }}>
+                    <Pressable
+                      onPress={() => router.push({ pathname: '/simulasi', params: { set: set.id, hasil: '1' } })}
+                      style={[styles.btn, styles.btnGhost]}
+                      accessibilityRole="button">
+                      <RNText style={styles.btnGhostText}>Hasil</RNText>
+                    </Pressable>
+                    <Pressable onPress={() => open(set)} accessibilityRole="button" style={{ alignSelf: 'center' }}>
+                      <Text variant="small" tone="blue" style={{ fontFamily: fonts.bold }}>
+                        Ulangi
+                      </Text>
+                    </Pressable>
+                  </View>
+                ) : (
+                  <Pressable onPress={() => open(set)} style={[styles.btn, styles.btnPrimary]} accessibilityRole="button">
+                    <RNText style={styles.btnPrimaryText}>Mulai</RNText>
+                  </Pressable>
+                )}
+              </View>
+            );
+          })}
+
+          {!premium ? (
+            <Text variant="small" tone="faint" align="center">
+              {access === 'free' ? 'Simulasi pertama gratis. ' : `1 tiket = 1 simulasi penuh (mulai ${rupiah(TICKET_PRICE)}). `}
+              Premium: {SIM_DAILY_LIMIT_PREMIUM} simulasi/hari tanpa tiket + pembahasan.
+            </Text>
+          ) : null}
+
+          {/* ----- mini tes ----- */}
+          <Text variant="label" style={styles.ch}>
+            MINI TES PER FASE
+          </Text>
+          <View style={styles.grid}>
+            {tests.map((t) => {
+              const idx = content.meetings.findIndex((m) => m.id === t.id);
+              const prev = idx > 0 ? content.meetings[idx - 1] : undefined;
+              const done = !!state.meetingsDone[t.id];
+              const isOpen = done || !prev || !!state.meetingsDone[prev.id];
+              return (
+                <Pressable
+                  key={t.id}
+                  onPress={
+                    isOpen
+                      ? () => router.push(`/materi/${t.id}`)
+                      : () => toast(`Terbuka setelah ${prev?.title ?? 'pertemuan sebelumnya'} selesai.`)
+                  }
+                  style={({ pressed }) => [
+                    styles.mini,
+                    isOpen && !done && styles.miniOpen,
+                    !isOpen && { opacity: 0.6 },
+                    pressed && { transform: [{ scale: 0.98 }] },
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Mini tes fase ${t.phase}, ${done ? 'selesai' : isOpen ? 'siap dikerjakan' : 'terkunci'}`}>
+                  <View style={[styles.miniIc, isOpen ? styles.miniIcOn : null]}>
+                    <RNText style={[styles.miniIcText, isOpen && { color: '#FFFFFF' }]}>{phaseChar(content, t.phase)}</RNText>
+                  </View>
+                  <RNText style={styles.miniTitle}>{PHASE_TITLE[t.phase] ?? `Fase ${t.phase}`}</RNText>
+                  <RNText style={styles.miniSub}>
+                    {miniTestCount(content, t)} soal · {done ? 'selesai ✓' : isOpen ? 'siap dikerjakan' : 'terkunci'}
+                  </RNText>
+                </Pressable>
+              );
+            })}
+          </View>
+        </Column>
+      </Columns>
     </ScreenTemplate>
   );
 }
@@ -350,7 +396,17 @@ const styles = StyleSheet.create({
   estTagText: { fontFamily: fonts.bold, fontSize: 10.5, color: '#FFFFFF' },
   bar: { height: 10, borderRadius: 5, marginTop: 18, backgroundColor: '#E8B04A', overflow: 'visible' },
   passTick: { position: 'absolute', top: -6, width: 2, height: 22, backgroundColor: '#FFFFFF' },
-  marker: { position: 'absolute', top: -4, width: 18, height: 18, marginLeft: -9, borderRadius: 9, backgroundColor: colors.red, borderWidth: 3, borderColor: '#FFFFFF' },
+  marker: {
+    position: 'absolute',
+    top: -4,
+    width: 18,
+    height: 18,
+    marginLeft: -9,
+    borderRadius: 9,
+    backgroundColor: colors.red,
+    borderWidth: 3,
+    borderColor: '#FFFFFF',
+  },
   scale: { flexDirection: 'row', justifyContent: 'space-between', height: 20, marginTop: 8 },
   scaleText: { fontFamily: fonts.semibold, fontSize: 11, color: 'rgba(255,255,255,0.7)' },
   scalePass: { position: 'absolute', transform: [{ translateX: -20 }], color: '#FFFFFF', fontFamily: fonts.extrabold },
@@ -398,9 +454,27 @@ const styles = StyleSheet.create({
   btnGhost: { backgroundColor: '#FFFFFF', borderWidth: 1.5, borderColor: colors.line2 },
   btnGhostText: { fontFamily: fonts.extrabold, fontSize: 14.5, color: colors.ink },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  mini: { flexBasis: '47%', flexGrow: 1, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, borderRadius: radius.lg, padding: 12, gap: 4, ...shadow.sh1 },
+  mini: {
+    flexBasis: '47%',
+    flexGrow: 1,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: radius.lg,
+    padding: 12,
+    gap: 4,
+    ...shadow.sh1,
+  },
   miniOpen: { borderWidth: 2, borderColor: colors.red },
-  miniIc: { width: 36, height: 36, borderRadius: 10, backgroundColor: colors.muted, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '-5deg' }] },
+  miniIc: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: colors.muted,
+    alignItems: 'center',
+    justifyContent: 'center',
+    transform: [{ rotate: '-5deg' }],
+  },
   miniIcOn: { backgroundColor: colors.red },
   miniIcText: { fontFamily: jpFont, fontSize: 16, fontWeight: '900', color: colors.ink3 },
   miniTitle: { fontFamily: fonts.extrabold, fontSize: 14, color: colors.ink, marginTop: 4 },

@@ -1,62 +1,77 @@
-// FLASHCARD INTERAKTIF (v7) — kartu flashcard diubah menjadi soal pilihan ganda (fungsi murni).
+// FLASHCARD = SOAL DARI LATIHAN (v8) — fungsi murni.
 //
-// Sumber soal = kartu dari pertemuan & latihan sebelumnya. Urutan kartu tetap dari flashQueue.ts
-// (salah → sulit → bisa / baru → mudah, maks. 20 per hari). Kartu itu lalu dijadikan soal:
-//   huruf  → "Pilih cara baca yang benar" (pilihan romaji dari huruf sejenis)
-//   kanji  → bergantian: arti / cara baca
-//   kata   → bergantian: arti (lihat kata) · kata (lihat arti, pilih kata Jepang) · dengar (audio → arti)
+// Pengguna TIDAK menilai sendiri (tidak ada tombol Lupa/Sulit/Bisa/Mudah). Setiap kartu muncul sebagai
+// soal dengan format latihan (Huruf · Kosakata · Pilih arti · Dengar), lalu indikator kartu dihitung
+// otomatis dari CARA MENJAWAB (gradeFor):
 //
-// Penilaian FSRS dihitung otomatis dari jawaban + lama menjawab (tidak perlu tombol Lupa/Bisa):
-//   salah                → Lupa  (Again)  · diulang lagi di akhir sesi & besok
-//   benar, > 9 detik     → Sulit (Hard)
-//   benar, 3–9 detik     → Bisa  (Good)
-//   benar, < 3 detik     → Mudah (Easy)
+//   urutan pengecekan (yang pertama cocok dipakai)
+//   1. salah, atau menekan "Lihat jawaban"   → Lupa  (Again) · diulang di akhir sesi
+//   2. benar + memakai petunjuk (1 atau 2)   → Sulit (Hard)
+//   3. benar, lambat (lewat batas lambat)    → Sulit (Hard)
+//   4. benar, waktu normal, tanpa petunjuk   → Bisa  (Good)
+//   5. benar, cepat, tanpa petunjuk          → Mudah (Easy)
 //
-// practiceCardId(): menghubungkan soal latihan pertemuan ke id kartunya, supaya soal yang salah
-// di latihan hari ini diberi nilai "Lupa" dan muncul paling depan di flashcard besok.
+// Batas waktu berbeda per jenis soal (TIMING). Soal dengar dihitung setelah suara selesai
+// (layar menambahkan jeda AUDIO_GRACE_MS).
+//
+// Petunjuk bertahap (maks. 2 per soal):
+//   petunjuk 1 = bantuan isi (cara baca / huruf pertama / arti)
+//   petunjuk 2 = dua pilihan salah dicoret
+//
+// practiceCardId(): menghubungkan soal latihan pertemuan ke id kartunya. Soal yang salah (Lupa) atau
+// benar dengan petunjuk (Sulit) di latihan muncul paling depan di flashcard besok.
 
 import type { AppContent, Meeting } from '@/types/content';
 import { cardFace, kanaCardId, wordCardId, type CardFace } from './cards';
 import { Rating, State, type Grade, type StoredCard } from './fsrs';
 import { shuffle } from './quiz';
 
-export type FlashQuestionType = 'baca' | 'arti' | 'kata' | 'dengar';
+/** Jenis soal — sama dengan label latihan (storyPractice.PRACTICE_LABEL). */
+export type FlashKind = 'huruf' | 'kosakata' | 'arti' | 'dengar' | 'balasan' | 'susun';
+
+export const KIND_LABEL: Record<FlashKind, string> = {
+  huruf: 'Huruf',
+  kosakata: 'Kosakata',
+  arti: 'Pilih arti',
+  dengar: 'Dengar',
+  balasan: 'Pilih balasan',
+  susun: 'Susun kalimat',
+};
 
 export type FlashQuestion = {
   cardId: string;
-  type: FlashQuestionType;
+  kind: FlashKind;
   prompt: string;
-  /** teks Jepang besar di kartu soal (kosong untuk soal dengar & soal "kata") */
+  /** teks Jepang besar di kartu soal (kosong untuk soal dengar & soal kosakata) */
   display?: string;
   /** bacaan kecil di bawah teks besar (kata berkanji), hanya jika bantuan masih aktif */
   reading?: string;
-  /** teks Indonesia di kartu soal (soal "kata": artinya ditampilkan) */
+  /** teks Indonesia di kartu soal (soal kosakata: artinya ditampilkan) */
   meaningPrompt?: string;
   /** teks yang dibacakan untuk soal dengar */
   audio?: string;
   options: string[];
   answerIndex: number;
+  /** petunjuk 1 (bantuan isi) */
+  hint: string;
+  /** petunjuk 2: indeks dua pilihan salah yang dicoret */
+  eliminate: number[];
   /** penjelasan setelah menjawab */
   explain: string;
   /** teks yang dibacakan setelah menjawab */
   speak: string;
 };
 
-export const TYPE_LABEL: Record<FlashQuestionType, string> = {
-  baca: 'Cara baca',
-  arti: 'Arti',
-  kata: 'Pilih kata',
-  dengar: 'Dengar',
-};
+export const MAX_HINTS = 2;
 
 // ---------------- asal kartu ----------------
 export type FlashSource = 'salah-latihan' | 'salah' | 'baru' | 'jatuh-tempo' | 'lebih-awal';
 
 export const SOURCE_LABEL: Record<FlashSource, string> = {
   'salah-latihan': 'Salah di latihan',
-  salah: 'Salah sebelumnya',
-  baru: 'Kata / huruf baru',
-  'jatuh-tempo': 'Jatuh tempo hari ini',
+  salah: 'Sering salah',
+  baru: 'Baru dari latihan',
+  'jatuh-tempo': 'Jatuh tempo',
   'lebih-awal': 'Ulang lebih awal',
 };
 
@@ -71,15 +86,26 @@ export function flashSource(card: StoredCard, early: boolean): FlashSource {
 // ---------------- pembuat soal ----------------
 const uniq = (xs: (string | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x && x.trim() !== ''))];
 
-function choice(right: string, pool: string[], rand: () => number): { options: string[]; answerIndex: number } {
+function choice(right: string, pool: string[], rand: () => number): { options: string[]; answerIndex: number; eliminate: number[] } {
   const wrong = shuffle(uniq(pool).filter((p) => p !== right), rand).slice(0, 3);
   const options = shuffle([right, ...wrong], rand);
-  return { options, answerIndex: options.indexOf(right) };
+  const answerIndex = options.indexOf(right);
+  const wrongIdx = options.map((_, i) => i).filter((i) => i !== answerIndex);
+  const eliminate = shuffle(wrongIdx, rand).slice(0, Math.min(2, Math.max(0, options.length - 2)));
+  return { options, answerIndex, eliminate };
 }
 
 function explainOf(face: CardFace): string {
   const reading = face.reading ? ` (${face.reading})` : '';
   return `${face.front}${reading} dibaca ${face.romaji}${face.meaning ? `, artinya "${face.meaning}"` : ''}.`;
+}
+
+/** Petunjuk untuk soal cara baca huruf. */
+function kanaHint(romaji: string): string {
+  const r = romaji.toLowerCase();
+  if (/^[aiueo]$/.test(r)) return 'Ini huruf vokal (a · i · u · e · o).';
+  if (r === 'n') return 'Huruf ini dibaca satu bunyi konsonan saja.';
+  return `Bunyinya diawali huruf "${r[0]}".`;
 }
 
 /**
@@ -105,58 +131,168 @@ export function buildFlashQuestion(
   if (face.kind === 'huruf') {
     const k = content.kana[cardId.slice(cardId.indexOf(':') + 1)];
     const pool = kana.filter((x) => x.script === k?.script).map((x) => x.romaji);
-    return { cardId, type: 'baca', prompt: 'Pilih cara baca yang benar', display: face.front, ...choice(face.romaji, pool, rand), explain, speak };
+    return {
+      cardId,
+      kind: 'huruf',
+      prompt: 'Bagaimana cara baca huruf ini?',
+      display: face.front,
+      ...choice(face.romaji, pool, rand),
+      hint: kanaHint(face.romaji),
+      explain,
+      speak,
+    };
   }
 
   // ----- kanji -----
   if (face.kind === 'kanji') {
     if (face.meaning && index % 2 === 0) {
-      return { cardId, type: 'arti', prompt: 'Apa arti kanji ini?', display: face.front, ...choice(face.meaning, meaningPool, rand), explain, speak };
+      return {
+        cardId,
+        kind: 'arti',
+        prompt: 'Apa arti kanji ini?',
+        display: face.front,
+        ...choice(face.meaning, meaningPool, rand),
+        hint: `Dibaca ${face.romaji}.`,
+        explain,
+        speak,
+      };
     }
     const pool = kana.filter((x) => x.script === 'kanji').map((x) => x.romaji);
-    return { cardId, type: 'baca', prompt: 'Pilih cara baca yang benar', display: face.front, ...choice(face.romaji, pool, rand), explain, speak };
+    return {
+      cardId,
+      kind: 'huruf',
+      prompt: 'Bagaimana cara baca kanji ini?',
+      display: face.front,
+      ...choice(face.romaji, pool, rand),
+      hint: face.meaning ? `Artinya "${face.meaning}".` : `Bunyinya diawali huruf "${face.romaji[0]}".`,
+      explain,
+      speak,
+    };
   }
 
-  // ----- kosakata: bergantian arti → kata → dengar -----
+  // ----- kosakata: bergantian pilih arti → kosakata (pilih kata) → dengar -----
   const meaning = face.meaning ?? face.romaji;
-  const type: FlashQuestionType = index % 3 === 0 ? 'arti' : index % 3 === 1 ? 'kata' : 'dengar';
-  if (type === 'kata') {
+  const pick = index % 3;
+  if (pick === 1) {
     const jpPool = words.map((w) => w.kanji ?? w.kana);
-    return { cardId, type, prompt: 'Pilih kata Jepang yang artinya:', meaningPrompt: meaning, ...choice(face.front, jpPool, rand), explain, speak };
+    const first = (face.reading ?? face.front)[0];
+    return {
+      cardId,
+      kind: 'kosakata',
+      prompt: 'Pilih kata Jepang yang artinya:',
+      meaningPrompt: meaning,
+      ...choice(face.front, jpPool, rand),
+      hint: `Huruf pertamanya ${first} · dibaca ${face.romaji[0]}…`,
+      explain,
+      speak,
+    };
   }
-  if (type === 'dengar') {
-    return { cardId, type, prompt: 'Dengarkan, lalu pilih artinya', audio: speak, ...choice(meaning, meaningPool, rand), explain, speak };
+  if (pick === 2) {
+    return {
+      cardId,
+      kind: 'dengar',
+      prompt: 'Dengarkan, lalu pilih artinya',
+      audio: speak,
+      ...choice(meaning, meaningPool, rand),
+      hint: `Kata yang kamu dengar: ${face.romaji}.`,
+      explain,
+      speak,
+    };
   }
   return {
     cardId,
-    type: 'arti',
+    kind: 'arti',
     prompt: 'Apa arti kata ini?',
     display: face.front,
     reading: showReading ? face.reading : undefined,
     ...choice(meaning, meaningPool, rand),
+    hint: `Dibaca ${face.romaji}.`,
     explain,
     speak,
   };
 }
 
 // ---------------- penilaian otomatis ----------------
-export const FAST_MS = 3_000;
-export const SLOW_MS = 9_000;
+/** Batas waktu (ms) per jenis soal: di bawah `fast` = cepat, di atas `slow` = lambat. */
+export const TIMING: Record<FlashKind, { fast: number; slow: number }> = {
+  huruf: { fast: 3_000, slow: 8_000 },
+  kosakata: { fast: 4_000, slow: 10_000 },
+  arti: { fast: 4_000, slow: 10_000 },
+  dengar: { fast: 4_000, slow: 10_000 },
+  balasan: { fast: 6_000, slow: 15_000 },
+  susun: { fast: 8_000, slow: 20_000 },
+};
 
-/** Nilai FSRS dari jawaban & lama menjawab. */
-export function gradeFor(correct: boolean, ms: number): Grade {
-  if (!correct) return Rating.Again;
-  if (ms < FAST_MS) return Rating.Easy;
-  if (ms > SLOW_MS) return Rating.Hard;
-  return Rating.Good;
+/** Jeda sebelum waktu soal dengar mulai dihitung (perkiraan lama suara diputar). */
+export const AUDIO_GRACE_MS = 1_500;
+
+export type Speed = 'cepat' | 'normal' | 'lambat';
+
+export function speedOf(kind: FlashKind, ms: number): Speed {
+  const t = TIMING[kind];
+  if (ms < t.fast) return 'cepat';
+  if (ms > t.slow) return 'lambat';
+  return 'normal';
 }
 
-export const GRADE_WORD: Record<number, string> = {
-  [Rating.Again]: 'Salah',
-  [Rating.Hard]: 'Benar, tapi lama',
-  [Rating.Good]: 'Benar',
-  [Rating.Easy]: 'Benar & cepat',
+export type GradeInput = {
+  correct: boolean;
+  ms: number;
+  hints: number;
+  /** pengguna menekan "Lihat jawaban" */
+  revealed?: boolean;
+  kind: FlashKind;
 };
+
+export type GradeResult = {
+  grade: Grade;
+  speed: Speed;
+  /** alasan singkat, mis. "Cepat, benar, tanpa petunjuk" */
+  reason: string;
+};
+
+/** Indikator kartu dari cara menjawab (lihat urutan di atas file). */
+export function gradeFor({ correct, ms, hints, revealed = false, kind }: GradeInput): GradeResult {
+  const speed = speedOf(kind, ms);
+  if (revealed) return { grade: Rating.Again, speed, reason: 'Menekan "Lihat jawaban"' };
+  if (!correct) return { grade: Rating.Again, speed, reason: 'Jawaban salah' };
+  if (hints > 0) return { grade: Rating.Hard, speed, reason: 'Benar, tapi memakai petunjuk' };
+  if (speed === 'lambat') return { grade: Rating.Hard, speed, reason: 'Benar, tapi lambat' };
+  if (speed === 'cepat') return { grade: Rating.Easy, speed, reason: 'Cepat, benar, tanpa petunjuk' };
+  return { grade: Rating.Good, speed, reason: 'Benar, waktu normal, tanpa petunjuk' };
+}
+
+/** Indikator kartu untuk soal LATIHAN pertemuan (tanpa hitungan waktu). null = tidak perlu dicatat. */
+export function practiceGrade(correct: boolean, hints: number): Grade | null {
+  if (!correct) return Rating.Again;
+  if (hints > 0) return Rating.Hard;
+  return null;
+}
+
+/** Petunjuk 1 untuk soal latihan (pilihan ganda). */
+export function practiceHint(
+  content: AppContent,
+  cardId: string | null,
+  p: { kind: FlashKind; context?: { meaning: string } },
+): string {
+  if (cardId) {
+    const face = cardFace(content, cardId);
+    if (face) return face.kind === 'huruf' ? kanaHint(face.romaji) : `Dibaca ${face.romaji}${face.meaning && p.kind !== 'arti' && p.kind !== 'dengar' ? ` · artinya "${face.meaning}"` : ''}.`;
+  }
+  if (p.kind === 'balasan' && p.context) return `Baris sebelumnya artinya: "${p.context.meaning}".`;
+  return 'Baca soal pelan-pelan, lalu pikirkan kata yang paling cocok.';
+}
+
+/** Petunjuk 2: indeks dua pilihan salah yang dicoret (urutan acak). */
+export function eliminateFor(optionCount: number, answerIndex: number, rand: () => number = Math.random): number[] {
+  const wrong = Array.from({ length: optionCount }, (_, i) => i).filter((i) => i !== answerIndex);
+  return shuffle(wrong, rand).slice(0, Math.min(2, Math.max(0, optionCount - 2)));
+}
+
+/** "2,4 dtk" */
+export function secondsLabel(ms: number): string {
+  return `${(ms / 1000).toFixed(1).replace('.', ',')} dtk`;
+}
 
 // ---------------- latihan → kartu ----------------
 /**

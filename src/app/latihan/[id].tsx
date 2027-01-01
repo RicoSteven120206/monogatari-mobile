@@ -12,18 +12,37 @@
 //       sehingga muncul paling depan di flashcard interaktif BESOK (bukan hari ini).
 //     - tidak ada lagi "Kenalan dengan flashcard" di hari pertama.
 //     - layar selesai: tombol "Lanjut ke Pertemuan berikutnya" selama target 3 pertemuan hari ini belum tercapai.
+// v8: - tombol PETUNJUK di soal pilihan ganda (maks. 2: bantuan isi, lalu 2 pilihan dicoret), aturan sama
+//       dengan flashcard. Soal susun kalimat tanpa petunjuk.
+//     - soal huruf/kosakata yang SALAH (→ Lupa) atau BENAR DENGAN PETUNJUK (→ Sulit) masuk flashcard besok
+//       dan muncul paling depan. Setelah menjawab tampil "Soal ini masuk ke flashcard-mu".
+// v8 · Paket C — MODE UJI COBA (EXPO_PUBLIC_USER_TEST=true), langkah 5:
+//     - hasil latihan Pertemuan 1 (benar dari total) + kartu yang SALAH disimpan ke services/userTest.ts
+//     - layar selesai hanya punya satu tombol: "Lanjut · kartu flashcard pertamamu" (langkah 6)
 
-import { Button, JpText, Surface, Text } from '@/components/atoms';
+import { Button, Icon, JpText, Surface, Text } from '@/components/atoms';
 import { StatTile, TopBar } from '@/components/molecules';
-import { DoneList, DoneSeal, FinishHeader, QuestionCard, scoreTone, SessionTracker, StampCard, type DoneItem } from '@/components/organisms';
+import {
+  DoneList,
+  DoneSeal,
+  FinishHeader,
+  HintBox,
+  QuestionCard,
+  scoreTone,
+  SessionTracker,
+  StampCard,
+  type DoneItem,
+} from '@/components/organisms';
 import { ScreenTemplate, SessionTemplate } from '@/components/templates';
+import { USER_TEST, UT_MEETING_ID } from '@/config/userTest';
 import { useContent } from '@/hooks/useContent';
 import { useStudyTimer } from '@/hooks/useStudyTimer';
 import { cardIdsForMeeting, findMeeting } from '@/lib/cards';
-import { practiceCardId } from '@/lib/flashQuiz';
-import { Rating } from '@/lib/fsrs';
+import { eliminateFor, MAX_HINTS, practiceCardId, practiceGrade, practiceHint } from '@/lib/flashQuiz';
+import { Rating, type Grade } from '@/lib/fsrs';
 import { speakJa } from '@/lib/speech';
 import { buildMeetingPractice, buildStoryPractice, PRACTICE_LABEL, type ArrangePractice, type Practice } from '@/lib/storyPractice';
+import { saveLatihanResult } from '@/services/userTest';
 import { useApp } from '@/store/AppStore';
 import { firstMeetingStamp, firstStoryStamp, meetingLabel, todaySession } from '@/store/progressSelectors';
 import { meetingLock, MEETINGS_PER_DAY, meetingsDoneToday, meetingStage, nextMeeting, storyForMeeting } from '@/store/selectors';
@@ -31,7 +50,6 @@ import { colors, fonts, radius } from '@/theme/index';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, Text as RNText, StyleSheet, View } from 'react-native';
-
 
 export default function LatihanScreen() {
   useStudyTimer();
@@ -49,11 +67,15 @@ export default function LatihanScreen() {
   const [qi, setQi] = useState(0);
   const [picked, setPicked] = useState<number | null>(null);
   const [arranged, setArranged] = useState<number[]>([]); // indeks potongan yang sudah dipilih
-  const [checked, setChecked] = useState(false);          // soal susun sudah diperiksa
+  const [checked, setChecked] = useState(false); // soal susun sudah diperiksa
   const [results, setResults] = useState<boolean[]>([]); // benar/salah per soal
   const correct = results.filter(Boolean).length;
   const [done, setDone] = useState(false);
-  const missed = useRef(new Set<string>()); // id kartu dari soal yang salah (mode pertemuan)
+  // v8: id kartu → indikator dari latihan (Lupa = salah, Sulit = benar dengan petunjuk) + petunjuk yang dipakai
+  const missed = useRef(new Map<string, { grade: Grade; hints: number }>());
+  const [hints, setHints] = useState(0);
+  const [elim, setElim] = useState<number[]>([]);
+  const [noted, setNoted] = useState(false); // soal ini masuk flashcard
 
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
   const q = items[qi];
@@ -68,8 +90,13 @@ export default function LatihanScreen() {
     if (!done || !meeting) return;
     if (story && !state.storiesDone[story.id]) completeStory(story.id);
     completeMeeting(meeting.id);
-    // soal yang salah → kartunya "Lupa" → muncul paling depan di flashcard besok
-    if (!wasDone) for (const cid of missed.current) reviewCard(cid, Rating.Again);
+    // soal yang salah → "Lupa", benar dengan petunjuk → "Sulit" → muncul paling depan di flashcard besok
+    if (!wasDone) for (const [cid, m] of missed.current) reviewCard(cid, m.grade, { ms: 0, hints: m.hints, from: 'latihan' });
+    // mode uji coba: simpan hasil asli & kartu yang salah → langkah 6 (pengenalan flashcard)
+    if (USER_TEST && meeting.id === UT_MEETING_ID && !wasDone) {
+      const wrong = [...missed.current].filter(([, m]) => m.grade === Rating.Again).map(([cid]) => cid);
+      saveLatihanResult({ benar: correct, total: items.length }, wrong);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [done]);
 
@@ -82,13 +109,18 @@ export default function LatihanScreen() {
           <Surface tone="warning">
             <Text variant="h3">Belum waktunya latihan</Text>
             <Text variant="small" tone="muted">
-              {stage === 'materi' ? 'Baca materi dasar dulu, lalu cerita, baru latihan.' : `Baca cerita "${story?.title}" dulu, baru latihan.`}
+              {stage === 'materi'
+                ? 'Baca materi dasar dulu, lalu cerita, baru latihan.'
+                : `Baca cerita "${story?.title}" dulu, baru latihan.`}
             </Text>
           </Surface>
           {stage === 'materi' ? (
             <Button title="Baca materi dasar" onPress={() => router.replace(`/materi/${meeting.id}`)} />
           ) : story ? (
-            <Button title={`Baca cerita: ${story.title}`} onPress={() => router.replace({ pathname: '/cerita/[id]', params: { id: story.id, m: meeting.id } })} />
+            <Button
+              title={`Baca cerita: ${story.title}`}
+              onPress={() => router.replace({ pathname: '/cerita/[id]', params: { id: story.id, m: meeting.id } })}
+            />
           ) : null}
         </ScreenTemplate>
       );
@@ -131,15 +163,19 @@ export default function LatihanScreen() {
     return (
       <ScreenTemplate
         footer={
-          <>
-            {nextM && nextOpen ? (
-              <Button
-                title={`Lanjut ke ${meetingLabel(content, nextM).split(' · ')[0]} (${doneToday + 1}/${MEETINGS_PER_DAY})`}
-                onPress={() => router.replace(`/materi/${nextM.id}`)}
-              />
-            ) : null}
-            <Button title="Kembali ke Beranda" kind={nextM && nextOpen ? 'secondary' : 'primary'} onPress={() => router.dismissTo('/')} />
-          </>
+          USER_TEST ? (
+            <Button title="Lanjut · kartu flashcard pertamamu" icon="chevron-forward" onPress={() => router.replace('/uji/kartu')} />
+          ) : (
+            <>
+              {nextM && nextOpen ? (
+                <Button
+                  title={`Lanjut ke ${meetingLabel(content, nextM).split(' · ')[0]} (${doneToday + 1}/${MEETINGS_PER_DAY})`}
+                  onPress={() => router.replace(`/materi/${nextM.id}`)}
+                />
+              ) : null}
+              <Button title="Kembali ke Beranda" kind={nextM && nextOpen ? 'secondary' : 'primary'} onPress={() => router.dismissTo('/')} />
+            </>
+          )
         }>
         <FinishHeader
           kind="pertemuan"
@@ -153,11 +189,13 @@ export default function LatihanScreen() {
           {newCards > 0 && !wasDone ? <StatTile value={`+${newCards}`} label="kartu baru masuk flashcard" /> : null}
           <StatTile value={`${correct}/${items.length}`} label="soal benar" tone="green" />
         </View>
-        <Surface tone={targetMet ? 'success' : 'info'}>
+        <Surface tone={targetMet || USER_TEST ? 'success' : 'info'}>
           <Text variant="small">
-            {targetMet
-              ? `Target hari ini tercapai: ${MEETINGS_PER_DAY} pertemuan. Besok mulai dengan flashcard interaktif dari soal-soal hari ini.`
-              : `${doneToday} dari ${MEETINGS_PER_DAY} pertemuan hari ini selesai.${missed.current.size > 0 && !wasDone ? ` ${missed.current.size} soal yang salah jadi flashcard prioritas besok.` : ''}`}
+            {USER_TEST
+              ? 'Huruf dan kosakata pertemuan ini sudah jadi kartu flashcard. Soal yang salah muncul paling dulu. Di uji coba, flashcard dicoba sekarang juga.'
+              : targetMet
+                ? `Target hari ini tercapai: ${MEETINGS_PER_DAY} pertemuan. Besok mulai dengan flashcard interaktif dari soal-soal hari ini.`
+                : `${doneToday} dari ${MEETINGS_PER_DAY} pertemuan hari ini selesai.${missed.current.size > 0 && !wasDone ? ` ${missed.current.size} soal (salah atau pakai petunjuk) jadi flashcard prioritas besok.` : ''}`}
           </Text>
         </Surface>
         <SessionTracker session={session} />
@@ -177,7 +215,9 @@ export default function LatihanScreen() {
           <>
             <Button title="Kembali ke Beranda" onPress={() => router.dismissTo('/')} />
             <Pressable onPress={() => router.replace('/progres')} accessibilityRole="link" style={{ alignSelf: 'center', padding: 6 }}>
-              <Text variant="bodyBold" tone="muted">Lihat progres</Text>
+              <Text variant="bodyBold" tone="muted">
+                Lihat progres
+              </Text>
             </Pressable>
           </>
         }>
@@ -213,6 +253,18 @@ export default function LatihanScreen() {
     setPicked(null);
     setArranged([]);
     setChecked(false);
+    setHints(0);
+    setElim([]);
+    setNoted(false);
+  };
+
+  // kartu yang terhubung dengan soal ini (hanya mode pertemuan, soal huruf/kosakata/arti/dengar)
+  const cid = meeting && q.kind !== 'susun' ? practiceCardId(content, meeting, q.textJp ?? q.audio) : null;
+  const takeHint = () => {
+    if (q.kind === 'susun' || picked !== null || hints >= MAX_HINTS) return;
+    const n = hints + 1;
+    setHints(n);
+    if (n >= 2) setElim(eliminateFor(q.options.length, q.answerIndex));
   };
 
   return (
@@ -222,7 +274,9 @@ export default function LatihanScreen() {
       progress={qi / items.length}
       right={
         <View style={styles.badge}>
-          <Text variant="small" color="#FFFFFF" style={styles.badgeText}>{qi + 1}/{items.length}</Text>
+          <Text variant="small" color="#FFFFFF" style={styles.badgeText}>
+            {qi + 1}/{items.length}
+          </Text>
         </View>
       }
       footer={
@@ -243,12 +297,19 @@ export default function LatihanScreen() {
       {q.kind === 'balasan' && q.context ? (
         <Surface gap={4}>
           <View style={styles.speaker}>
-            <Text variant="small" color="#FFFFFF" style={{ fontFamily: fonts.bold }}>{q.context.speaker}</Text>
+            <Text variant="small" color="#FFFFFF" style={{ fontFamily: fonts.bold }}>
+              {q.context.speaker}
+            </Text>
           </View>
-          <Pressable onPress={() => speakJa(q.context!.text)} accessibilityRole="button" accessibilityLabel={`Dengar: ${q.context.meaning}`}>
+          <Pressable
+            onPress={() => speakJa(q.context!.text)}
+            accessibilityRole="button"
+            accessibilityLabel={`Dengar: ${q.context.meaning}`}>
             <JpText size={22}>{q.context.text} 🔊</JpText>
           </Pressable>
-          <Text variant="small" tone="muted">{q.context.meaning}</Text>
+          <Text variant="small" tone="muted">
+            {q.context.meaning}
+          </Text>
         </Surface>
       ) : null}
 
@@ -261,26 +322,52 @@ export default function LatihanScreen() {
           onRemove={(pos) => setArranged((a) => a.filter((_, j) => j !== pos))}
         />
       ) : (
-        <QuestionCard
-          prompt={q.prompt}
-          textJp={q.textJp}
-          audioText={q.audio}
-          onPlayAudio={q.audio ? () => speakJa(q.audio!) : undefined}
-          options={q.options}
-          selected={picked}
-          answerIndex={q.answerIndex}
-          reveal
-          bigJp={q.kind === 'arti'}
-          onSelect={(i) => {
-            setPicked(i);
-            setResults((r) => [...r, i === q.answerIndex]);
-            if (meeting && i !== q.answerIndex) {
-              const cid = practiceCardId(content, meeting, q.textJp);
-              if (cid) missed.current.add(cid);
+        <>
+          <HintBox
+            used={hints}
+            max={MAX_HINTS}
+            hint={practiceHint(content, cid, q)}
+            answered={picked !== null}
+            onHint={takeHint}
+            effect={cid ? 'Masuk flashcard' : 'Bantuan'}
+          />
+          <QuestionCard
+            prompt={q.prompt}
+            textJp={q.textJp}
+            audioText={q.audio}
+            onPlayAudio={q.audio ? () => speakJa(q.audio!) : undefined}
+            options={q.options}
+            selected={picked}
+            answerIndex={q.answerIndex}
+            reveal
+            bigJp={q.kind === 'arti'}
+            eliminated={elim}
+            answerNote={
+              noted ? (
+                <View style={styles.note}>
+                  <Icon name="albums-outline" size={16} color={colors.kotobaText} />
+                  <Text variant="small" style={styles.noteText}>
+                    {USER_TEST ? 'Soal ini masuk ke flashcard-mu' : 'Soal ini masuk ke flashcard-mu dan muncul paling dulu besok'}
+                  </Text>
+                </View>
+              ) : null
             }
-            speakJa(q.speak);
-          }}
-        />
+            onSelect={(i) => {
+              setPicked(i);
+              const right = i === q.answerIndex;
+              setResults((r) => [...r, right]);
+              const grade = practiceGrade(right, hints);
+              if (cid && grade !== null && !wasDone) {
+                const prev = missed.current.get(cid);
+                // Lupa mengalahkan Sulit bila kartu yang sama muncul di dua soal
+                const g = prev && prev.grade === Rating.Again ? prev.grade : grade;
+                missed.current.set(cid, { grade: g, hints: Math.max(prev?.hints ?? 0, hints) });
+                setNoted(true);
+              }
+              speakJa(q.speak);
+            }}
+          />
+        </>
       )}
     </SessionTemplate>
   );
@@ -307,9 +394,19 @@ function Arrange({
         <Text tone="muted">{q.prompt}</Text>
         <Text variant="bodyBold">"{q.meaning}"</Text>
         <View style={[styles.slot, checked && (right ? styles.slotRight : styles.slotWrong)]}>
-          {arranged.length === 0 ? <Text variant="small" tone="faint">Ketuk potongan kata di bawah</Text> : null}
+          {arranged.length === 0 ? (
+            <Text variant="small" tone="faint">
+              Ketuk potongan kata di bawah
+            </Text>
+          ) : null}
           {arranged.map((pi, pos) => (
-            <Pressable key={`${pi}-${pos}`} disabled={checked} onPress={() => onRemove(pos)} style={styles.piece} accessibilityRole="button" accessibilityLabel={`Lepas ${q.pieces[pi]}`}>
+            <Pressable
+              key={`${pi}-${pos}`}
+              disabled={checked}
+              onPress={() => onRemove(pos)}
+              style={styles.piece}
+              accessibilityRole="button"
+              accessibilityLabel={`Lepas ${q.pieces[pi]}`}>
               <JpText size={18}>{q.pieces[pi]}</JpText>
             </Pressable>
           ))}
@@ -327,7 +424,9 @@ function Arrange({
               style={[styles.piece, used && styles.pieceUsed]}
               accessibilityRole="button"
               accessibilityLabel={p}>
-              <JpText size={18} style={used ? { opacity: 0 } : undefined}>{p}</JpText>
+              <JpText size={18} style={used ? { opacity: 0 } : undefined}>
+                {p}
+              </JpText>
             </Pressable>
           );
         })}
@@ -335,7 +434,9 @@ function Arrange({
 
       {checked ? (
         <Surface tone={right ? 'success' : 'warning'}>
-          <Text variant="h3" tone={right ? 'green' : 'warning'}>{right ? 'Benar!' : 'Urutan yang benar:'}</Text>
+          <Text variant="h3" tone={right ? 'green' : 'warning'}>
+            {right ? 'Benar!' : 'Urutan yang benar:'}
+          </Text>
           {!right ? <JpText size={20}>{q.answer.join(' ')}</JpText> : null}
         </Surface>
       ) : null}
@@ -372,4 +473,15 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   pieceUsed: { backgroundColor: colors.muted, borderColor: colors.muted },
+  note: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.kotobaSoft,
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginTop: 4,
+  },
+  noteText: { flex: 1, fontFamily: fonts.bold, color: colors.kotobaText },
 });

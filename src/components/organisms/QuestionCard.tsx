@@ -1,3 +1,10 @@
+// ORGANISM: satu soal pilihan ganda (latihan, mini tes, simulasi).
+// - mode latihan: setelah memilih, langsung tampil benar/salah (reveal = true)
+// - mode simulasi: hanya menandai pilihan (reveal = false)
+// v8: `eliminated` = pilihan yang dicoret petunjuk; `answerNote` = catatan di bawah hasil jawaban
+//     (mis. "Soal ini masuk ke flashcard-mu").
+
+import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Button, JpText, Surface, Text } from '../atoms';
 import { OptionItem } from '../molecules';
@@ -13,6 +20,10 @@ export type QuestionCardProps = {
   bigJp?: boolean;                // tampilkan teks Jepang besar (latihan huruf)
   onSelect: (index: number) => void;
   onPlayAudio?: () => void;
+  /** v8: indeks pilihan yang dicoret petunjuk */
+  eliminated?: number[];
+  /** v8: catatan tambahan setelah menjawab */
+  answerNote?: ReactNode;
 };
 
 export function QuestionCard({
@@ -26,6 +37,8 @@ export function QuestionCard({
   bigJp = false,
   onSelect,
   onPlayAudio,
+  eliminated,
+  answerNote,
 }: QuestionCardProps) {
   const answered = reveal && selected !== null;
 
@@ -51,6 +64,7 @@ export function QuestionCard({
             text={o}
             selected={selected === i}
             state={stateOf(i)}
+            struck={eliminated?.includes(i)}
             onPress={answered ? undefined : () => onSelect(i)}
           />
         ))}
@@ -61,6 +75,7 @@ export function QuestionCard({
           <Text variant="h3" tone={selected === answerIndex ? 'green' : 'warning'}>
             {selected === answerIndex ? 'Benar!' : `Jawaban: ${options[answerIndex]}`}
           </Text>
+          {answerNote}
         </Surface>
       ) : null}
     </View>

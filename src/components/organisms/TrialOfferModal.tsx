@@ -22,9 +22,21 @@ export type TrialOfferModalProps = {
 };
 
 const PERKS: { icon: IconName; bg: string; fg: string; title: string; sub: string }[] = [
-  { icon: 'document-text-outline', bg: colors.redSoft, fg: colors.red, title: `${SIM_DAILY_LIMIT_PREMIUM} simulasi penuh per hari`, sub: 'Tanpa tiket' },
+  {
+    icon: 'document-text-outline',
+    bg: colors.redSoft,
+    fg: colors.red,
+    title: `${SIM_DAILY_LIMIT_PREMIUM} simulasi penuh per hari`,
+    sub: 'Tanpa tiket',
+  },
   { icon: 'bulb-outline', bg: colors.kotobaSoft, fg: colors.kotobaText, title: 'Pembahasan tiap soal', sub: 'Tahu kenapa jawabanmu salah' },
-  { icon: 'calendar-outline', bg: colors.greenSoft, fg: colors.green, title: 'Flashcard sesuai tanggal ujian', sub: 'Semua kartu sempat diulang' },
+  {
+    icon: 'calendar-outline',
+    bg: colors.greenSoft,
+    fg: colors.green,
+    title: 'Flashcard sesuai tanggal ujian',
+    sub: 'Semua kartu sempat diulang',
+  },
 ];
 
 export function TrialOfferModal({ visible, onAccept, onLater }: TrialOfferModalProps) {
@@ -34,7 +46,8 @@ export function TrialOfferModal({ visible, onAccept, onLater }: TrialOfferModalP
 
   // versi demo: tampil juga untuk tamu (tanpa akun) selama tawaran masih 'pending'
   const demoGuest = ENV.demo && ent.trialOffer === 'pending' && !ent.trialUsed && !isPremium(state);
-  const show = visible || demoGuest;
+  // v8 · Paket C: versi uji coba tidak menawarkan trial (tidak ada akun/billing).
+  const show = (visible || demoGuest) && !ENV.userTest;
 
   const name = state.profile.name?.trim();
   const endDate = formatDate(addDays(new Date(), TRIAL_DAYS));
@@ -56,8 +69,12 @@ export function TrialOfferModal({ visible, onAccept, onLater }: TrialOfferModalP
             </Pressable>
           </View>
 
-          <Text variant="h1" style={{ marginTop: 12 }}>{name ? `Coba Premium dulu, ${name}` : 'Coba Premium dulu'}</Text>
-          <Text tone="muted" style={{ marginTop: 4 }}>Akunmu sudah jadi. Ini bonus untuk minggu pertama.</Text>
+          <Text variant="h1" style={{ marginTop: 12 }}>
+            {name ? `Coba Premium dulu, ${name}` : 'Coba Premium dulu'}
+          </Text>
+          <Text tone="muted" style={{ marginTop: 4 }}>
+            Akunmu sudah jadi. Ini bonus untuk minggu pertama.
+          </Text>
 
           <View style={styles.perks}>
             {PERKS.map((p) => (
@@ -67,7 +84,9 @@ export function TrialOfferModal({ visible, onAccept, onLater }: TrialOfferModalP
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text variant="bodyBold">{p.title}</Text>
-                  <Text variant="small" tone="muted">{p.sub}</Text>
+                  <Text variant="small" tone="muted">
+                    {p.sub}
+                  </Text>
                 </View>
               </View>
             ))}
@@ -75,12 +94,16 @@ export function TrialOfferModal({ visible, onAccept, onLater }: TrialOfferModalP
 
           <View style={styles.note}>
             <Icon name="shield-checkmark-outline" size={17} color={colors.green} />
-            <Text variant="small" tone="muted" style={{ flex: 1 }}>Tidak ditagih otomatis · berakhir {endDate}</Text>
+            <Text variant="small" tone="muted" style={{ flex: 1 }}>
+              Tidak ditagih otomatis · berakhir {endDate}
+            </Text>
           </View>
 
           <Button title="Mulai trial gratis" onPress={onAccept} style={{ marginTop: 14 }} />
           <Pressable onPress={onLater} accessibilityRole="button" style={styles.later} hitSlop={6}>
-            <Text variant="bodyBold" tone="muted">Nanti saja</Text>
+            <Text variant="bodyBold" tone="muted">
+              Nanti saja
+            </Text>
           </Pressable>
         </View>
       </View>
@@ -102,12 +125,29 @@ const styles = StyleSheet.create({
   },
   grab: { width: 40, height: 5, borderRadius: 3, backgroundColor: colors.line2, alignSelf: 'center', marginBottom: 14 },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  badge: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.kotobaSoft, borderRadius: 99, paddingHorizontal: 12, paddingVertical: 6 },
+  badge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.kotobaSoft,
+    borderRadius: 99,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
   badgeText: { fontFamily: fonts.extrabold, fontSize: 12, letterSpacing: 0.6, color: colors.kotobaText },
   close: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.muted, alignItems: 'center', justifyContent: 'center' },
   perks: { gap: 12, marginTop: 16 },
   perk: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   perkIcon: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
-  note: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.muted, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10, marginTop: 16 },
+  note: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.muted,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginTop: 16,
+  },
   later: { alignSelf: 'center', paddingVertical: 12 },
 });

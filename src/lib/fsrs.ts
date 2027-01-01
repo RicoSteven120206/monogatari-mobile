@@ -1,3 +1,14 @@
+// Semua urusan FSRS ada di sini (pustaka ts-fsrs v6).
+// Pengaturan Monogatari:
+//   - target ingat 0,9
+//   - fuzz aktif (jadwal diacak sedikit agar kartu tidak menumpuk di hari yang sama)
+//   - langkah jangka pendek (short-term) dimatikan
+//   - premium: interval maksimal dibatasi sampai tanggal ujian
+//   - kartu "dikuasai" jika stability >= 21 hari
+//   - BARU (v3): kartu menyimpan penilaian terakhir (last_rating) untuk prioritas antrean
+//   - BARU (v8): kartu menyimpan RIWAYAT INDIKATOR (history, maks. 8 terakhir) dari cara menjawab:
+//     waktu, petunjuk, dan jenis soal. Hanya di perangkat (tidak dikirim ke server).
+
 import { createEmptyCard, fsrs, generatorParameters, Rating, State, type Card, type Grade } from 'ts-fsrs';
 import { daysBetween, parseDayKey } from './date';
 
@@ -17,9 +28,36 @@ export type StoredCard = Omit<Card, 'due' | 'last_review'> & {
   due: string;
   last_review?: string;
   last_rating?: Grade;
+  /** v8: riwayat indikator (terlama di depan, maks. HISTORY_MAX). */
+  history?: CardHistoryEntry[];
 };
 
+/** v8: satu kali kartu dinilai otomatis dari cara menjawab. */
+export type CardHistoryEntry = {
+  at: string;        // ISO
+  rating: Grade;     // indikator hasil (Lupa / Sulit / Bisa / Mudah)
+  ms: number;        // lama menjawab
+  hints: number;     // petunjuk yang dipakai (0–2)
+  from: 'flashcard' | 'latihan';
+};
+
+export const HISTORY_MAX = 8;
+
+/** Tambahkan satu entri riwayat ke kartu (kartu lama tidak diubah). */
+export function withHistory(card: StoredCard, entry: CardHistoryEntry, prev?: CardHistoryEntry[]): StoredCard {
+  const list = [...(prev ?? card.history ?? []), entry];
+  return { ...card, history: list.slice(-HISTORY_MAX) };
+}
+
 export type GradeKey = 'again' | 'hard' | 'good' | 'easy';
+
+/** v8: kunci tiap nilai FSRS. */
+export const GRADE_KEY_OF: Record<number, GradeKey> = {
+  [Rating.Again]: 'again',
+  [Rating.Hard]: 'hard',
+  [Rating.Good]: 'good',
+  [Rating.Easy]: 'easy',
+};
 
 /** Urutan dan label tombol penilaian. Warnanya diatur di theme (gradeColors). */
 export const GRADES: { grade: Grade; key: GradeKey; label: string; hint: string }[] = [
@@ -67,7 +105,7 @@ export function toStored(card: Card, lastRating?: Grade): StoredCard {
 }
 
 export function fromStored(c: StoredCard): Card {
-  const { last_rating: _ignored, ...rest } = c;
+  const { last_rating: _ignored, history: _history, ...rest } = c;
   return {
     ...rest,
     due: new Date(c.due),

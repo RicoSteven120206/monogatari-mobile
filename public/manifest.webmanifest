@@ -1,0 +1,76 @@
+{
+  "id": "/",
+  "name": "Monogatari · Belajar Bahasa Jepang JFT-Basic",
+  "short_name": "Monogatari",
+  "description": "Belajar bahasa Jepang dari nol sampai siap JFT-Basic: hiragana, katakana, kosakata, cerita, flashcard interaktif, dan simulasi tes.",
+  "lang": "id",
+  "dir": "ltr",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#FBF3EA",
+  "theme_color": "#FBF8F3",
+  "categories": ["education", "productivity"],
+  "prefer_related_applications": false,
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "Lanjut belajar",
+      "short_name": "Belajar",
+      "description": "Buka pertemuan hari ini",
+      "url": "/?source=shortcut",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Flashcard interaktif",
+      "short_name": "Flashcard",
+      "description": "Ulangi kartu yang jatuh tempo",
+      "url": "/flashcard?source=shortcut",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Simulasi JFT-Basic",
+      "short_name": "Simulasi",
+      "description": "Daftar paket simulasi tes",
+      "url": "/tes?source=shortcut",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/icons/screenshot-beranda.png",
+      "sizes": "780x1688",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Beranda: target 3 pertemuan per hari"
+    },
+    {
+      "src": "/icons/screenshot-simulasi.png",
+      "sizes": "780x1688",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Daftar paket simulasi JFT-Basic"
+    },
+    {
+      "src": "/icons/screenshot-flashcard.png",
+      "sizes": "780x1688",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Flashcard interaktif dari latihan sebelumnya"
+    },
+    {
+      "src": "/icons/screenshot-desktop.png",
+      "sizes": "2560x1600",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Versi desktop: menu samping dan dua kolom"
+    }
+  ]
+}

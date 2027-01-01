@@ -1,3 +1,7 @@
+// Penilaian simulasi ujian.
+// PENTING: JFT-Basic resmi memakai metode penskalaan sendiri, jadi skor di aplikasi
+// ini hanya PERKIRAAN dari jumlah jawaban benar. Selalu tampilkan kata "perkiraan".
+
 import type { ExamType, QuestionSet } from '@/types/content';
 
 // ---------- JFT-Basic ----------
@@ -12,8 +16,9 @@ export function jftScore(correct: number, total: number): number {
   return Math.round(JFT.min + (correct / total) * (JFT.max - JFT.min));
 }
 
-// TODO: samakan ambang A1/A2.1/A2.2 dengan logika yang sudah dipakai di v1.1
-// (web/src/engine.js). Untuk sekarang hanya dibedakan lulus (A2) / belum (A1).
+// JFT-Basic hanya melaporkan satu garis: skor ≥ 200 = kemampuan setara A2 (lulus), di bawahnya
+// belum mencapai A2. Tidak ada tingkat A2.1/A2.2 di hasil resmi, jadi aplikasi juga hanya
+// membedakan dua kondisi ini (label "A1" = belum mencapai A2).
 export function jftLevel(score: number): 'A1' | 'A2' {
   return score >= JFT.pass ? 'A2' : 'A1';
 }

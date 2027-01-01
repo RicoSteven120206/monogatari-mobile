@@ -7,6 +7,8 @@
 //       Pilihan sumber belajar berbentuk kartu berikon. Tanggal ujian dipilih dari kalender (ExamDateSheet).
 //       Versi DEMO: pop up trial ikut ditawarkan setelah intro (supaya bisa dicoba tanpa server).
 //       Paket 2: intro "Siklus belajar" menjelaskan 3 pertemuan per hari & flashcard interaktif mulai hari kedua.
+// v8: teks flashcard mengikuti konsep baru — flashcard berupa soal dari latihan, dinilai otomatis dari cara
+//     menjawab (benar, cepat, tanpa petunjuk = jarang muncul; salah / pakai petunjuk = lebih sering).
 // ?step=target  : dipakai setelah layar Buat akun / Masuk (langsung ke sumber belajar).
 // ?edit=1       : dari Pengaturan, hanya jadwal, tanpa intro.
 
@@ -312,10 +314,10 @@ const INTRO: (() => React.ReactNode)[] = [
       <Text variant="h1">Siklus belajar setiap hari</Text>
       <Text tone="muted">Target 3 pertemuan per hari. Pengulangan inilah yang membuat materi menempel.</Text>
       {[
-        ['覚', '1 · Flashcard interaktif', 'Soal singkat dari latihan sebelumnya, tepat sebelum kamu lupa. Mulai hari kedua.'],
+        ['覚', '1 · Flashcard interaktif', 'Soal dari latihan sebelumnya. Cukup jawab, kami yang menilai: cepat & tanpa petunjuk = jarang muncul. Mulai hari kedua.'],
         ['物', '2 · Materi dasar', 'Huruf baru dan kosakatanya, lengkap dengan suara cara bacanya.'],
         ['話', '3 · Cerita', 'Percakapan pendek yang langsung memakai huruf & kata tadi.'],
-        ['練', '4 · Latihan', 'Soal huruf, kosakata, dan cerita. Soal yang salah muncul lagi di flashcard besok.'],
+        ['練', '4 · Latihan', 'Soal huruf, kosakata, dan cerita, bisa pakai petunjuk. Soal yang salah atau dibantu petunjuk muncul lagi di flashcard besok.'],
       ].map(([ic, t, s]) => (
         <Card key={t}>
           <View style={styles.row}>

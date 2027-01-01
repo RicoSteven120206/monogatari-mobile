@@ -1,3 +1,44 @@
+// {
+//   "cli": {
+//     "version": ">= 16.0.0",
+//     "appVersionSource": "remote"
+//   },
+//   "build": {
+//     "demo": {
+//       "distribution": "internal",
+//       "channel": "demo",
+//       "environment": "preview",
+//       "android": {
+//         "buildType": "apk"
+//       }
+//     },
+//     "production-apk": {
+//       "distribution": "internal",
+//       "channel": "production",
+//       "environment": "production",
+//       "android": {
+//         "buildType": "apk"
+//       }
+//     },
+//     "production": {
+//       "autoIncrement": true,
+//       "channel": "production",
+//       "environment": "production",
+//       "android": {
+//         "buildType": "app-bundle"
+//       }
+//     }
+//   },
+//   "submit": {
+//     "production": {
+//       "android": {
+//         "track": "internal",
+//         "releaseStatus": "draft"
+//       }
+//     }
+//   }
+// }
+
 {
   "cli": {
     "version": ">= 16.0.0",
@@ -12,10 +53,17 @@
         "buildType": "apk"
       }
     },
-    "production-apk": {
+    "usertest": {
       "distribution": "internal",
-      "channel": "production",
-      "environment": "production",
+      "channel": "usertest",
+      "environment": "preview",
+      "env": {
+        "EXPO_PUBLIC_USER_TEST": "true",
+        "EXPO_PUBLIC_DEMO": "false",
+        "EXPO_PUBLIC_OFFLINE_ONLY": "true",
+        "EXPO_PUBLIC_API_URL": "",
+        "EXPO_PUBLIC_AUDIO_ENGINE": "device"
+      },
       "android": {
         "buildType": "apk"
       }

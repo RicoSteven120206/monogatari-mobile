@@ -7,8 +7,12 @@
 // 3. Saat data tersimpan + konten siap, Stack (layar aplikasi) dipasang di belakang splash.
 // 4. Splash memudar → pengguna langsung melihat Beranda / Onboarding.
 // Versi DEMO (EXPO_PUBLIC_DEMO=true) menampilkan pita kecil "DEMO" di pojok kanan atas.
+// Versi WEB (PWA): <PwaLayer> menambahkan banner versi baru, pil offline, tawaran "Pasang aplikasi",
+// dan peringatan saat tab ditutup ketika simulasi berjalan. Di Android/iOS komponen ini tidak menggambar apa pun.
+// v8 · Paket C — MODE UJI COBA (EXPO_PUBLIC_USER_TEST=true): <UserTestGate> menjaga alamat (hanya langkah
+// yang sudah terbuka) dan menampilkan chip "UJI x/8". Layar uji coba ada di folder app/uji/.
 
-import { AnimatedSplash, SPLASH_BG } from '@/components/organisms';
+import { AnimatedSplash, PwaLayer, SPLASH_BG, UserTestGate } from '@/components/organisms';
 import { ENV } from '@/config/env';
 import { useSync } from '@/hooks/useSync';
 import { ToastProvider } from '@/hooks/useToast';
@@ -91,8 +95,13 @@ function RootStack() {
             <Stack.Screen name="backend-tes" />
             <Stack.Screen name="sesi/[id]" options={{ gestureEnabled: false }} />
             <Stack.Screen name="sesi/cerita/[id]" />
+            <Stack.Screen name="uji/intro" options={{ animation: 'fade', gestureEnabled: false }} />
+            <Stack.Screen name="uji/kartu" options={{ gestureEnabled: false }} />
+            <Stack.Screen name="uji/selesai" options={{ animation: 'fade', gestureEnabled: false }} />
           </Stack>
           {ENV.demo ? <DemoRibbon /> : null}
+          {ENV.userTest ? <UserTestGate /> : null}
+          <PwaLayer />
         </>
       )}
       {!splashDone && <AnimatedSplash ready={appReady} onDone={onSplashDone} />}

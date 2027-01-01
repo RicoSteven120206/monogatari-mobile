@@ -4,26 +4,38 @@
 
 const rawUrl = (process.env.EXPO_PUBLIC_API_URL ?? '').trim();
 
+/**
+ * v8 · Paket C — MODE UJI COBA (user testing): EXPO_PUBLIC_USER_TEST=true
+ * Satu siklus belajar 8 langkah (onboarding singkat → materi → cerita → latihan → flashcard → selesai),
+ * tanpa akun, tanpa server, tanpa pita DEMO. Lihat src/config/userTest.ts.
+ */
+const userTest = process.env.EXPO_PUBLIC_USER_TEST === 'true';
+const demo = process.env.EXPO_PUBLIC_DEMO === 'true' && !userTest;
+
 export const ENV = {
   /**
    * true  = versi DEMO (untuk tester): pita "DEMO", alat demo di Pengaturan, premium mode uji.
    * false = versi PRODUCTION (Play Store): semua alat demo hilang.
    * Di EAS: environment "preview" → true, environment "production" → false.
+   * v8: selalu false di mode uji coba (pita & alat demo disembunyikan).
    */
-  demo: process.env.EXPO_PUBLIC_DEMO === 'true',
+  demo,
+
+  /** v8 · Paket C: true = mode uji coba 8 langkah (lihat src/config/userTest.ts). */
+  userTest,
 
   /**
    * Lewati waktu tunggu (hanya versi demo): pertemuan berikutnya langsung terbuka tanpa
    * menunggu besok — tanpa wajib flashcard dulu, tanpa batas 2 pertemuan per hari.
    * Urutan pertemuan tetap berlaku. Production (demo=false) selalu false.
    */
-  skipWait: process.env.EXPO_PUBLIC_DEMO === 'true',
+  skipWait: demo,
 
   /** Alamat backend (web admin Next.js) tanpa garis miring di akhir, contoh http://192.168.1.10:3000/api */
   apiUrl: rawUrl.replace(/\/+$/, ''),
 
-  /** true = jangan panggil server, pakai konten bawaan saja */
-  offlineOnly: process.env.EXPO_PUBLIC_OFFLINE_ONLY === 'true' || rawUrl === '',
+  /** true = jangan panggil server, pakai konten bawaan saja (v8: selalu true di mode uji coba) */
+  offlineOnly: process.env.EXPO_PUBLIC_OFFLINE_ONLY === 'true' || rawUrl === '' || userTest,
 
   /**
    * Sumber suara bahasa Jepang (v5.3):
