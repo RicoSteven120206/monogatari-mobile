@@ -2,7 +2,7 @@
 //
 // Pemakaian:
 //   npm run build:web            → pakai nilai dari .env.web (kalau ada), lalu .env
-//   npm run build:web -- --demo  → paksa EXPO_PUBLIC_DEMO=true (untuk web demo)
+//   npm run build:web:demo       → WEB DEMO: DEMO=true, USER_TEST=false, OFFLINE_ONLY=true (progres asli + alat demo)
 //   npm run build:web -- --skip-export  → hanya membuat ulang sw.js dari folder dist yang sudah ada
 //   npm run build:web:test       → v8 · Paket C: MODE UJI COBA (EXPO_PUBLIC_USER_TEST=true, tanpa server,
 //                                  tanpa DEMO) + pintasan manifest "Lanjutkan uji coba" saja
@@ -45,7 +45,13 @@ function loadEnvFile(file) {
 }
 
 const usedEnvWeb = loadEnvFile('.env.web');
-if (args.has('--demo')) process.env.EXPO_PUBLIC_DEMO = 'true';
+if (args.has('--demo')) {
+  // web DEMO: aplikasi lengkap dengan progres asli (bukan data contoh), pita DEMO + ALAT DEMO di Pengaturan,
+  // tanpa server. Mode uji coba selalu dimatikan, apa pun isi .env / .env.web.
+  process.env.EXPO_PUBLIC_DEMO = 'true';
+  process.env.EXPO_PUBLIC_USER_TEST = 'false';
+  process.env.EXPO_PUBLIC_OFFLINE_ONLY = 'true';
+}
 const testMode = args.has('--test');
 if (testMode) {
   // mode uji coba selalu offline & tanpa DEMO, apa pun isi .env / .env.web
@@ -57,12 +63,12 @@ if (testMode) {
 // ---------- 2. EXPORT ----------
 if (!args.has('--skip-export')) {
   console.log('\n▶ expo export --platform web …\n');
-  const res = spawnSync('npx', ['expo', 'export', '--platform', 'web', '--output-dir', 'dist', '--clear'], {
-    cwd: ROOT,
-    stdio: 'inherit',
-    shell: process.platform === 'win32',
-    env: process.env,
-  });
+  // Windows butuh shell untuk menjalankan npx.cmd; perintah ditulis utuh supaya Node 24 tidak memberi DEP0190.
+  const opts = { cwd: ROOT, stdio: 'inherit', env: process.env };
+  const res =
+    process.platform === 'win32'
+      ? spawnSync('npx expo export --platform web --output-dir dist --clear', { ...opts, shell: true })
+      : spawnSync('npx', ['expo', 'export', '--platform', 'web', '--output-dir', 'dist', '--clear'], opts);
   if (res.status !== 0) {
     console.error('\n✖ expo export gagal. Perbaiki error di atas lalu jalankan lagi.');
     process.exit(res.status ?? 1);

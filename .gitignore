@@ -36,8 +36,13 @@ yarn-error.*
 # typescript
 *.tsbuildinfo
 
-example
-
 # generated native folders
 /ios
 /android
+
+# rahasia & konfigurasi lokal
+.env
+
+# env khusus build web (PWA)
+.env.web
+# CATATAN: web/sw.template.js WAJIB ikut ke Git (dipakai build web di Vercel/Netlify), jangan di-ignore.
